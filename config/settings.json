@@ -1,0 +1,82 @@
+{
+  "aesthetic": "borderless",
+  "widgetOpacity": 1,
+  "flyoutTheme": "acrylic",
+  "flyoutOpacity": 0.85,
+  "fontScale": 1.15,
+  "widgetMaxWidth": 270,
+  "scrollLongTitles": false,
+  "scrollAction": "switch-session",
+  "rightClickAction": "menu",
+  "dockMode": "on-taskbar",
+  "dockSlot": "auto",
+  "targetMonitor": "primary",
+  "taskbarHostMode": "overlay",
+  "autoHideWithTaskbar": true,
+  "filterMode": "all",
+  "activePresetId": "mirror-equalizer",
+  "taskbarTheme": "dark",
+  "taskbarAlignment": "center",
+  "showTrackText": true,
+  "showControlsInline": true,
+  "beatEdgeGlow": false,
+  "showTaskbarProgress": false,
+  "hideWhenNoMedia": true,
+  "lockPosition": false,
+  "releaseOutputPath": "%LOCALAPPDATA%\\PulseBar",
+  "trayMenu": {
+    "showFilter": true,
+    "showDock": false,
+    "showHostMode": false,
+    "showAutoStart": false,
+    "showResetPosition": false
+  },
+  "hotkeys": {
+    "toggleFlyout": "",
+    "playPause": "",
+    "nextTrack": "",
+    "switchSession": "",
+    "toggleWidget": ""
+  },
+  "appRules": [
+    {
+      "appId": "Spotify.exe",
+      "appName": "Spotify",
+      "defaultMediaType": "music",
+      "behavior": "allow"
+    },
+    {
+      "appId": "brave.exe",
+      "appName": "Brave",
+      "defaultMediaType": "video",
+      "behavior": "allow"
+    },
+    {
+      "appId": "MSEdge",
+      "appName": "Edge",
+      "defaultMediaType": "video",
+      "behavior": "allow"
+    },
+    {
+      "appId": "chrome.exe",
+      "appName": "Chrome",
+      "defaultMediaType": "video",
+      "behavior": "allow"
+    },
+    {
+      "appId": "vlc.exe",
+      "appName": "VLC",
+      "defaultMediaType": "video",
+      "behavior": "allow"
+    }
+  ],
+  "performance": {
+    "targetFps": 30,
+    "sleepOnPause": true,
+    "sleepOnSilence": true,
+    "hideOnFullscreen": true,
+    "lowGpuFlatMode": true,
+    "batterySaverEco": true,
+    "maxArtDecodePx": 64
+  }
+}

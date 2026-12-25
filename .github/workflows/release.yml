@@ -1,0 +1,94 @@
+name: Build PulseBar Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        rid: [win-x64, win-arm64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10 LTS
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Audit NuGet Vulnerabilities
+        shell: pwsh
+        run: |
+          $proj = if (Test-Path "src/PulseBar.csproj") { "src/PulseBar.csproj" } else { "PulseBar/src/PulseBar.csproj" }
+          dotnet restore $proj -r ${{ matrix.rid }}
+          dotnet list $proj package --vulnerable --include-transitive
+
+      - name: Publish Standard & Portable Zips
+        shell: pwsh
+        run: |
+          $root = if (Test-Path "src/PulseBar.csproj") { "." } else { "PulseBar" }
+          $proj = "$root/src/PulseBar.csproj"
+          $uninst = "$root/uninstall.bat"
+          $license = "$root/LICENSE"
+          $readme = "$root/README.md"
+          $rid = "${{ matrix.rid }}"
+
+          dotnet publish $proj -c Release -r $rid -p:PulseBarTfm=net10.0-windows10.0.19041.0 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/standard
+          Copy-Item $uninst dist/standard/uninstall.bat
+          if (Test-Path $license) { Copy-Item $license dist/standard/LICENSE }
+          if (Test-Path $readme) { Copy-Item $readme dist/standard/README.md }
+          Compress-Archive -Path dist/standard/* -DestinationPath "PulseBar-$rid-Standard.zip" -Force
+
+          dotnet publish $proj -c Release -r $rid -p:PulseBarTfm=net10.0-windows10.0.19041.0 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/portable
+          Copy-Item $uninst dist/portable/uninstall.bat
+          if (Test-Path $license) { Copy-Item $license dist/portable/LICENSE }
+          if (Test-Path $readme) { Copy-Item $readme dist/portable/README.md }
+          Compress-Archive -Path dist/portable/* -DestinationPath "PulseBar-$rid-Portable.zip" -Force
+
+          Get-FileHash "PulseBar-$rid-Standard.zip", "PulseBar-$rid-Portable.zip" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content -Path "SHA256SUMS-$rid.txt" -Encoding ascii
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PulseBar-${{ matrix.rid }}-releases
+          path: |
+            PulseBar-${{ matrix.rid }}-Standard.zip
+            PulseBar-${{ matrix.rid }}-Portable.zip
+            SHA256SUMS-${{ matrix.rid }}.txt
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Attach to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body: |
+            ## Recommended Download (No .NET Required)
+            - **Most Windows 10/11 PCs:** Download `PulseBar-win-x64-Portable.zip`, extract, and double-click `PulseBar.exe`.
+            - **ARM64 laptops (Snapdragon / Surface):** Download `PulseBar-win-arm64-Portable.zip`.
+
+            *Smaller `-Standard.zip` builds are also included for PCs that already have the .NET 10 Desktop Runtime installed.*
+
+            Verify downloads against `SHA256SUMS-*.txt`. First launch may show Windows Defender SmartScreen because community builds are unsigned (**More info → Run anyway**).
+          files: |
+            PulseBar-win-x64-Portable.zip
+            PulseBar-win-arm64-Portable.zip
+            PulseBar-win-x64-Standard.zip
+            PulseBar-win-arm64-Standard.zip
+            SHA256SUMS-*.txt

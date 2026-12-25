@@ -1,0 +1,13 @@
+bin/
+obj/
+src/bin/
+src/obj/
+release/
+publish/
+dist/
+*.log
+*.zip
+*.user
+*.suo
+.vs/
+.vscode/

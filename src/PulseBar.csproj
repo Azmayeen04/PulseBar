@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework Condition="'$(PulseBarTfm)' != ''">$(PulseBarTfm)</TargetFramework>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <RollForward>LatestMajor</RollForward>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
+    <AssemblyName>PulseBar</AssemblyName>
+    <Version>1.0.0</Version>
+    <AssemblyTitle>PulseBar</AssemblyTitle>
+    <Product>PulseBar</Product>
+    <Company>PulseBar Contributors</Company>
+    <NeutralLanguage>en-US</NeutralLanguage>
+    <Description>Lightweight Windows taskbar media visualizer</Description>
+    <Copyright>Copyright (c) 2026 PulseBar Contributors</Copyright>
+    <InformationalVersion>1.0.0</InformationalVersion>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <EventSourceSupport>false</EventSourceSupport>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('PulseBar.ico')">PulseBar.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
+    <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="1" />
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredPGO" Value="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\config\presets.json" LogicalName="PulseBar.presets.json" />
+    <EmbeddedResource Include="..\config\settings.json" LogicalName="PulseBar.settings.json" />
+    <EmbeddedResource Include="PulseBar.ico" Condition="Exists('PulseBar.ico')" LogicalName="PulseBar.ico" />
+  </ItemGroup>
+</Project>

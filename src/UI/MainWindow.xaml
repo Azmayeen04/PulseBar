@@ -1,0 +1,102 @@
+<Window x:Class="PulseBar.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:PulseBar"
+        Title="PulseBar"
+        Height="38"
+        Opacity="0"
+        SizeToContent="Width"
+        MinWidth="130"
+        MaxWidth="320"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        WindowStartupLocation="Manual"
+        MouseDown="OnWidgetMouseGenericDown"
+        MouseWheel="OnWidgetMouseWheel"
+        MouseLeftButtonDown="OnWidgetMouseDown"
+        MouseMove="OnWidgetMouseMove"
+        MouseLeftButtonUp="OnWidgetMouseUp"
+        LostMouseCapture="OnWidgetLostMouseCapture"
+        MouseRightButtonUp="OnWidgetRightButtonUp">
+  <Window.Resources>
+    <SolidColorBrush x:Key="PillHoverBg" Color="#24FFFFFF" />
+
+    <Style x:Key="FlatIconBtn" TargetType="Button">
+      <Setter Property="Background" Value="#01808080" />
+      <Setter Property="Foreground" Value="#E2E8F0" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="SnapsToDevicePixels" Value="True" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PillHoverBg}" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PillHoverBg}" />
+                <Setter TargetName="Bd" Property="Opacity" Value="0.78" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.32" />
+                <Setter Property="Cursor" Value="Arrow" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Grid x:Name="RootGrid">
+    <Border x:Name="PillContainer" CornerRadius="9" Padding="7,3" Background="#B8101520" BorderBrush="#38FFFFFF" BorderThickness="1" MouseEnter="OnPillMouseEnter" MouseLeave="OnPillMouseLeave">
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <Border x:Name="ArtFrame" Width="24" Height="24" CornerRadius="6.5" Background="#1E293B" BorderThickness="1" BorderBrush="#22FFFFFF">
+          <Grid>
+            <Rectangle x:Name="ArtRect" RadiusX="5.5" RadiusY="5.5" RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False" Visibility="Collapsed">
+              <Rectangle.Fill>
+                <ImageBrush x:Name="ArtImageBrush" Stretch="UniformToFill" />
+              </Rectangle.Fill>
+            </Rectangle>
+            <TextBlock x:Name="ArtFallbackGlyph" Text="&#xE8D6;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#3B82F6" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+          </Grid>
+        </Border>
+
+        <StackPanel x:Name="TrackPanel" Margin="7,0,7,0" MaxWidth="128" VerticalAlignment="Center" HorizontalAlignment="Left">
+          <Border x:Name="TitleClip" ClipToBounds="True" Height="16" HorizontalAlignment="Left">
+            <Canvas x:Name="TitleCanvas" Height="16" HorizontalAlignment="Left">
+              <TextBlock x:Name="TitleText" Text="PulseBar Ready" FontSize="11" FontWeight="SemiBold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
+            </Canvas>
+          </Border>
+          <TextBlock x:Name="ArtistText" Text="Play Spotify or media" FontSize="9.5" Foreground="#94A3B8" Margin="0,-1,0,0" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
+        </StackPanel>
+
+        <local:VisualizerCanvas x:Name="Visualizer" Width="64" Height="22" Margin="2,0,0,0" VerticalAlignment="Center" />
+
+        <StackPanel x:Name="InlineControlsPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="6,0,0,0" VerticalAlignment="Center">
+          <Border x:Name="InlineDivider" Width="1" Height="16" Background="#26FFFFFF" Margin="0,0,4,0" />
+          <Button x:Name="InlinePrevBtn" Style="{StaticResource FlatIconBtn}" Width="30" Height="30" Margin="1,0" Content="&#xE892;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Click="OnPrevClick" AutomationProperties.Name="Previous track" />
+          <Button x:Name="InlinePlayBtn" Style="{StaticResource FlatIconBtn}" Width="30" Height="30" Margin="1,0" Content="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Click="OnPlayPauseClick" AutomationProperties.Name="Play or pause" />
+          <Button x:Name="InlineNextBtn" Style="{StaticResource FlatIconBtn}" Width="30" Height="30" Margin="1,0" Content="&#xE893;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Click="OnNextClick" AutomationProperties.Name="Next track" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <Border x:Name="BeatGlowRing" CornerRadius="9" BorderThickness="2" BorderBrush="#3B82F6" Opacity="0" IsHitTestVisible="False" />
+    <Border x:Name="TaskbarProgressTrack" Height="2" Margin="5,0,5,1" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" CornerRadius="1" Background="#24FFFFFF" IsHitTestVisible="False" Visibility="Collapsed">
+      <Border x:Name="TaskbarProgressFill" Background="#3B82F6" CornerRadius="1" HorizontalAlignment="Stretch" RenderTransformOrigin="0,0.5">
+        <Border.RenderTransform>
+          <ScaleTransform x:Name="TaskbarProgressScale" ScaleX="0" />
+        </Border.RenderTransform>
+      </Border>
+    </Border>
+  </Grid>
+</Window>
