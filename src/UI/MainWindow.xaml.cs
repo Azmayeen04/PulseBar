@@ -1479,9 +1479,11 @@ public partial class MainWindow : Window
         Visualizer.Height = vizH;
         Visualizer.Margin = new Thickness(Math.Round(2.0 * fs), 0, 0, 0);
 
-        double btnSz = Math.Round((_isEmbeddedInTaskbar ? 28.0 : 30.0) * fs);
+        double btnSz = Math.Round((_isEmbeddedInTaskbar ? 25.0 : 26.0) * fs);
         double iconSz = Math.Round(11.5 * fs);
+        InlineControlsPanel.Margin = new Thickness(Math.Round(5.0 * fs), 0, 0, 0);
         InlineDivider.Height = Math.Round(16.0 * fs);
+        InlineDivider.Margin = new Thickness(0, 0, Math.Round(2.0 * fs), 0);
         InlinePrevBtn.Width = btnSz;
         InlinePrevBtn.Height = btnSz;
         InlinePrevBtn.FontSize = iconSz;
@@ -1492,11 +1494,15 @@ public partial class MainWindow : Window
         InlineNextBtn.Height = btnSz;
         InlineNextBtn.FontSize = iconSz;
 
+        bool seamlessBarRoom = _settings.ShowTaskbarProgress && (_settings.Aesthetic == "borderless" || UsesSeamlessTaskbarChrome());
+        double topPadAdj = seamlessBarRoom ? Math.Round(1.0 * fs) : Math.Round(2.0 * fs);
+        double botPadAdj = seamlessBarRoom ? Math.Round(4.0 * fs) : Math.Round(2.0 * fs);
+
         double cornerR;
         if (_isEmbeddedInTaskbar)
         {
             double maxInnerH = Math.Clamp(Math.Round(_lastStableTrayHeight - 8.0), 28, 46);
-            PillContainer.Padding = new Thickness(Math.Round(6.0 * fs), Math.Round(1.5 * fs), Math.Round(6.0 * fs), Math.Round(1.5 * fs));
+            PillContainer.Padding = new Thickness(Math.Round(6.0 * fs), seamlessBarRoom ? Math.Round(1.0 * fs) : Math.Round(1.5 * fs), Math.Round(6.0 * fs), seamlessBarRoom ? Math.Round(3.5 * fs) : Math.Round(1.5 * fs));
             cornerR = _settings.Aesthetic == "ambient-strip" ? 2.0 : _settings.Aesthetic == "obsidian-glass" ? Math.Round(maxInnerH * 0.5) : Math.Round(5.0 * fs);
             PillContainer.CornerRadius = new CornerRadius(cornerR);
             BeatGlowRing.CornerRadius = new CornerRadius(cornerR);
@@ -1505,7 +1511,7 @@ public partial class MainWindow : Window
         else
         {
             double targetH = Math.Clamp(Math.Round(38.0 * fs), 33, 56);
-            PillContainer.Padding = new Thickness(Math.Round(7.0 * fs), Math.Round(2.0 * fs), Math.Round(7.0 * fs), Math.Round(2.0 * fs));
+            PillContainer.Padding = new Thickness(Math.Round(7.0 * fs), topPadAdj, Math.Round(7.0 * fs), botPadAdj);
             cornerR = _settings.Aesthetic == "ambient-strip" ? 2.0 : _settings.Aesthetic == "obsidian-glass" ? Math.Round(targetH * 0.5) : Math.Round(9.0 * fs);
             PillContainer.CornerRadius = new CornerRadius(cornerR);
             BeatGlowRing.CornerRadius = new CornerRadius(cornerR);
@@ -1538,7 +1544,7 @@ public partial class MainWindow : Window
         UpdateProgressBarBrush(activePreset);
 
         TitleText.Foreground = CreateFrozenBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(248, 250, 252));
-        ArtistText.Foreground = CreateFrozenBrush(isLight ? Color.FromRgb(71, 85, 105) : Color.FromRgb(148, 163, 184));
+        ArtistText.Foreground = CreateFrozenBrush(isLight ? Color.FromRgb(71, 85, 105) : Color.FromRgb(184, 196, 212));
         InlineDivider.Background = CreateFrozenBrush(isLight ? Color.FromArgb(42, 15, 23, 42) : Color.FromArgb(40, 255, 255, 255));
         Resources["PillHoverBg"] = CreateFrozenBrush(isLight ? Color.FromArgb(24, 15, 23, 42) : Color.FromArgb(30, 255, 255, 255));
         _attachedHoverBgBrush = CreateFrozenBrush(isLight ? Color.FromArgb(20, 0, 0, 0) : Color.FromArgb(24, 255, 255, 255));
@@ -2960,8 +2966,11 @@ public partial class MainWindow : Window
         double rightInset;
         if (noVisibleBox)
         {
+            double btnGlyphPad = InlineControlsPanel.Visibility == Visibility.Visible
+                ? Math.Max(0.0, Math.Round((InlineNextBtn.Width - InlineNextBtn.FontSize) * 0.5 + 1.0))
+                : 0.0;
             leftInset = PillContainer.Padding.Left;
-            rightInset = PillContainer.Padding.Right + (InlineControlsPanel.Visibility == Visibility.Visible ? Math.Round(8.0 * fs) : 0.0);
+            rightInset = PillContainer.Padding.Right + btnGlyphPad;
         }
         else if (isAmbient)
         {

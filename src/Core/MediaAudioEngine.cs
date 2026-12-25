@@ -91,6 +91,51 @@ public sealed class MediaAudioEngine : IDisposable
     private volatile string _cachedOutputDevice = "Default Audio";
     private long _lastDeviceCheckTicks;
     private volatile List<SessionSummary> _lastSummaries = new();
+    private sealed record CachedSessionMeta(string Title, string Artist, string Album, string MediaType);
+    private readonly Dictionary<string, CachedSessionMeta> _lastPropsByAppId = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _propsCacheLock = new();
+
+    private static async Task<T> AwaitWithTimeoutAsync<T>(Task<T> task, int timeoutMs, T fallback)
+    {
+        if (task.IsCompleted)
+        {
+            try { return await task.ConfigureAwait(false); }
+            catch { return fallback; }
+        }
+        using var delayCts = new CancellationTokenSource();
+        var delayTask = Task.Delay(timeoutMs, delayCts.Token);
+        var winner = await Task.WhenAny(task, delayTask).ConfigureAwait(false);
+        if (winner == task)
+        {
+            delayCts.Cancel();
+            try { return await task.ConfigureAwait(false); }
+            catch { return fallback; }
+        }
+        _ = task.ContinueWith(static t => { _ = t.Exception; }, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return fallback;
+    }
+
+    private static async Task<int> ReadStreamWithTimeoutAsync(Stream stream, byte[] buffer, int timeoutMs, CancellationToken totalCt)
+    {
+        try
+        {
+            var readTask = stream.ReadAsync(buffer, 0, buffer.Length, totalCt);
+            using var stepCts = CancellationTokenSource.CreateLinkedTokenSource(totalCt);
+            var delayTask = Task.Delay(timeoutMs, stepCts.Token);
+            var winner = await Task.WhenAny(readTask, delayTask).ConfigureAwait(false);
+            if (winner == readTask)
+            {
+                stepCts.Cancel();
+                return await readTask.ConfigureAwait(false);
+            }
+            _ = readTask.ContinueWith(static t => { _ = t.Exception; }, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return -1;
+        }
+        catch
+        {
+            return -1;
+        }
+    }
 
     private static float[] BuildHannWindow(int size)
     {
@@ -539,43 +584,63 @@ public sealed class MediaAudioEngine : IDisposable
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            var sessionMgr = device.AudioSessionManager;
-            var sessions = sessionMgr.Sessions;
-            var pidNames = new Dictionary<uint, string>();
-            bool matchedAny = false;
-            float outVol = 1f;
-            bool outMute = false;
-
-            try
+            Role[] roles = [Role.Multimedia, Role.Console];
+            foreach (var role in roles)
             {
-                for (int i = 0; i < sessions.Count; i++)
+                MMDevice? device = null;
+                try
                 {
-                    using var audioCtrl = sessions[i];
-                    if (!MatchesAudioSession(audioCtrl, appId, friendly, pidNames))
-                        continue;
+                    device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, role);
+                    if (device is null) continue;
+                    var sessionMgr = device.AudioSessionManager;
+                    var sessions = sessionMgr.Sessions;
+                    var pidNames = new Dictionary<uint, string>();
+                    bool matchedAny = false;
+                    float outVol = 1f;
+                    bool outMute = false;
 
-                    var simple = audioCtrl.SimpleAudioVolume;
-                    if (setVol.HasValue)
-                        simple.Volume = Math.Clamp(setVol.Value, 0f, 1f);
-                    if (setMute.HasValue)
-                        simple.Mute = setMute.Value;
-
-                    if (!matchedAny)
+                    try
                     {
-                        outVol = Math.Clamp(simple.Volume, 0f, 1f);
-                        outMute = simple.Mute;
-                        matchedAny = true;
+                        for (int i = 0; i < sessions.Count; i++)
+                        {
+                            try
+                            {
+                                using var audioCtrl = sessions[i];
+                                if (!MatchesAudioSession(audioCtrl, appId, friendly, pidNames))
+                                    continue;
+
+                                var simple = audioCtrl.SimpleAudioVolume;
+                                if (setVol.HasValue)
+                                    simple.Volume = Math.Clamp(setVol.Value, 0f, 1f);
+                                if (setMute.HasValue)
+                                    simple.Mute = setMute.Value;
+
+                                if (!matchedAny)
+                                {
+                                    outVol = Math.Clamp(simple.Volume, 0f, 1f);
+                                    outMute = simple.Mute;
+                                    matchedAny = true;
+                                }
+                            }
+                            catch { }
+                        }
                     }
+                    finally
+                    {
+                        (sessions as IDisposable)?.Dispose();
+                        (sessionMgr as IDisposable)?.Dispose();
+                    }
+
+                    if (matchedAny)
+                        return (true, outVol, outMute);
+                }
+                catch { }
+                finally
+                {
+                    device?.Dispose();
                 }
             }
-            finally
-            {
-                (sessions as IDisposable)?.Dispose();
-                (sessionMgr as IDisposable)?.Dispose();
-            }
-
-            return matchedAny ? (true, outVol, outMute) : (false, 1f, false);
+            return (false, 1f, false);
         }
         catch
         {
@@ -622,6 +687,7 @@ public sealed class MediaAudioEngine : IDisposable
         if (fLower.Contains("edge") && hay.Contains("msedge")) return true;
         if (fLower.Contains("chrome") && hay.Contains("chrome")) return true;
         if (fLower.Contains("firefox") && hay.Contains("firefox")) return true;
+        if (IsKnownFirefoxAumid(appId) && hay.Contains("firefox")) return true;
         if (fLower.Contains("opera") && hay.Contains("opera")) return true;
         if (fLower.Contains("apple") && (hay.Contains("applemusic") || hay.Contains("itunes"))) return true;
         if (fLower.Contains("tidal") && hay.Contains("tidal")) return true;
@@ -935,22 +1001,29 @@ public sealed class MediaAudioEngine : IDisposable
             Interlocked.Exchange(ref _refreshQueued, 0);
             foreach (var old in _watchedSessions)
             {
-                old.MediaPropertiesChanged -= OnSessionMediaChanged;
-                old.PlaybackInfoChanged -= OnSessionPlaybackChanged;
-                old.TimelinePropertiesChanged -= OnSessionTimelineChanged;
+                try { old.MediaPropertiesChanged -= OnSessionMediaChanged; } catch { }
+                try { old.PlaybackInfoChanged -= OnSessionPlaybackChanged; } catch { }
+                try { old.TimelinePropertiesChanged -= OnSessionTimelineChanged; } catch { }
             }
             _watchedSessions.Clear();
 
-            var allSessions = _smtcManager.GetSessions();
-            var currentWinSession = _smtcManager.GetCurrentSession();
+            IReadOnlyList<GlobalSystemMediaTransportControlsSession> allSessions;
+            try { allSessions = _smtcManager.GetSessions(); }
+            catch { allSessions = Array.Empty<GlobalSystemMediaTransportControlsSession>(); }
+            GlobalSystemMediaTransportControlsSession? currentWinSession = null;
+            try { currentWinSession = _smtcManager.GetCurrentSession(); } catch { }
             string? currentWinAppId = currentWinSession?.SourceAppUserModelId;
 
             foreach (var s in allSessions)
             {
-                s.MediaPropertiesChanged += OnSessionMediaChanged;
-                s.PlaybackInfoChanged += OnSessionPlaybackChanged;
-                s.TimelinePropertiesChanged += OnSessionTimelineChanged;
-                _watchedSessions.Add(s);
+                try
+                {
+                    s.MediaPropertiesChanged += OnSessionMediaChanged;
+                    s.PlaybackInfoChanged += OnSessionPlaybackChanged;
+                    s.TimelinePropertiesChanged += OnSessionTimelineChanged;
+                    _watchedSessions.Add(s);
+                }
+                catch { }
             }
 
             if (_watchedSessions.Count == 0)
@@ -959,6 +1032,7 @@ public sealed class MediaAudioEngine : IDisposable
                 _lastTrackKey = null;
                 _thumbRetryCount = 0;
                 _lastSummaries = new();
+                lock (_propsCacheLock) { _lastPropsByAppId.Clear(); }
                 ActiveTrackChanged?.Invoke(null);
                 if (Interlocked.CompareExchange(ref _refreshQueued, 0, 1) == 1)
                     goto repeatRefresh;
@@ -1052,7 +1126,10 @@ public sealed class MediaAudioEngine : IDisposable
             {
                 try
                 {
-                    return await c.Session.TryGetMediaPropertiesAsync();
+                    return await AwaitWithTimeoutAsync(
+                        c.Session.TryGetMediaPropertiesAsync().AsTask(),
+                        1500,
+                        (GlobalSystemMediaTransportControlsSessionMediaProperties?)null);
                 }
                 catch
                 {
@@ -1064,25 +1141,53 @@ public sealed class MediaAudioEngine : IDisposable
                 ? await Task.WhenAll(propTasks)
                 : Array.Empty<GlobalSystemMediaTransportControlsSessionMediaProperties?>();
 
+            string bestResolvedTitle = "Media";
+            string bestResolvedArtist = "Media";
+            string bestResolvedAlbum = "Media";
+
             for (int i = 0; i < candidates.Count; i++)
             {
                 var props = propResults[i];
-                if (props is null) continue;
                 var c = candidates[i];
-
-                bool knownMusicApp = IsKnownMusicApp(c.AppId, c.FriendlyName, c.Rule);
                 bool isPlaying = c.Playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                CachedSessionMeta? cachedMeta = null;
+                lock (_propsCacheLock)
+                {
+                    _lastPropsByAppId.TryGetValue(c.AppId, out cachedMeta);
+                }
+
                 string mediaType = string.Equals(c.Rule?.DefaultMediaType, "music", StringComparison.OrdinalIgnoreCase)
                     ? "music"
                     : c.Playback.PlaybackType switch
                     {
                         MediaPlaybackType.Music => "music",
                         MediaPlaybackType.Video => "video",
-                        _ => knownMusicApp ? "music" : (c.Rule?.DefaultMediaType ?? "video")
+                        _ => IsKnownMusicApp(c.AppId, c.FriendlyName, c.Rule) ? "music" : (cachedMeta?.MediaType ?? c.Rule?.DefaultMediaType ?? "video")
                     };
 
-                string cleanTitle = string.IsNullOrWhiteSpace(props.Title) ? c.FriendlyName : props.Title;
-                summaries.Add(new SessionSummary(c.AppId, c.FriendlyName, cleanTitle, mediaType, isPlaying));
+                string resolvedTitle;
+                string resolvedArtist;
+                string resolvedAlbum;
+                if (props is not null)
+                {
+                    resolvedTitle = string.IsNullOrWhiteSpace(props.Title) ? (cachedMeta?.Title ?? c.FriendlyName) : props.Title;
+                    resolvedArtist = string.IsNullOrWhiteSpace(props.Artist) ? (cachedMeta?.Artist ?? c.FriendlyName) : props.Artist;
+                    resolvedAlbum = string.IsNullOrWhiteSpace(props.AlbumTitle) ? (cachedMeta?.Album ?? c.FriendlyName) : props.AlbumTitle;
+                    lock (_propsCacheLock)
+                    {
+                        if (_lastPropsByAppId.Count > 12) _lastPropsByAppId.Clear();
+                        _lastPropsByAppId[c.AppId] = new CachedSessionMeta(resolvedTitle, resolvedArtist, resolvedAlbum, mediaType);
+                    }
+                }
+                else
+                {
+                    // Transient null/timeout on paused or stalled browser session: keep showing it instead of dropping to "No Media"
+                    resolvedTitle = cachedMeta?.Title ?? c.FriendlyName;
+                    resolvedArtist = cachedMeta?.Artist ?? (isPlaying ? c.FriendlyName : "Paused");
+                    resolvedAlbum = cachedMeta?.Album ?? c.FriendlyName;
+                }
+
+                summaries.Add(new SessionSummary(c.AppId, c.FriendlyName, resolvedTitle, mediaType, isPlaying));
 
                 bool isSpotify = IsSpotifyApp(c.AppId, c.FriendlyName);
                 bool isPinned = _pinnedAppId is not null && string.Equals(c.AppId, _pinnedAppId, StringComparison.OrdinalIgnoreCase);
@@ -1093,7 +1198,7 @@ public sealed class MediaAudioEngine : IDisposable
                 if (isSpotify) score += 400;
                 if (c.IsMusic) score += 200;
                 if (currentWinAppId is not null && string.Equals(c.AppId, currentWinAppId, StringComparison.OrdinalIgnoreCase)) score += 50;
-                if (!string.IsNullOrWhiteSpace(props.Title)) score += 20;
+                if (!string.IsNullOrWhiteSpace(resolvedTitle) && !string.Equals(resolvedTitle, c.FriendlyName, StringComparison.OrdinalIgnoreCase)) score += 20;
 
                 if (score > bestScore)
                 {
@@ -1103,12 +1208,20 @@ public sealed class MediaAudioEngine : IDisposable
                     bestPlayback = c.Playback;
                     bestAppName = c.FriendlyName;
                     bestMediaType = mediaType;
+                    bestResolvedTitle = resolvedTitle;
+                    bestResolvedArtist = resolvedArtist;
+                    bestResolvedAlbum = resolvedAlbum;
                 }
             }
 
+            summaries.Sort((a, b) =>
+            {
+                int nameCmp = string.Compare(a.AppName, b.AppName, StringComparison.OrdinalIgnoreCase);
+                return nameCmp != 0 ? nameCmp : string.Compare(a.AppId, b.AppId, StringComparison.OrdinalIgnoreCase);
+            });
             _lastSummaries = summaries;
             _activeSession = bestSession;
-            if (bestSession is null || bestProps is null || bestPlayback is null)
+            if (bestSession is null || bestPlayback is null)
             {
                 _isAnyPlaying = false;
                 _lastTrackKey = null;
@@ -1127,14 +1240,14 @@ public sealed class MediaAudioEngine : IDisposable
             {
                 if (playing) _pinnedWasPlaying = true;
             }
-            else if (_pinnedAppId is not null)
+            else if (_pinnedAppId is not null && !candidates.Any(c => string.Equals(c.AppId, _pinnedAppId, StringComparison.OrdinalIgnoreCase)))
             {
                 _pinnedAppId = null;
                 _pinnedWasPlaying = false;
             }
-            string title = string.IsNullOrWhiteSpace(bestProps.Title) ? bestAppName : bestProps.Title;
-            string artist = string.IsNullOrWhiteSpace(bestProps.Artist) ? bestAppName : bestProps.Artist;
-            string album = string.IsNullOrWhiteSpace(bestProps.AlbumTitle) ? bestAppName : bestProps.AlbumTitle;
+            string title = bestResolvedTitle;
+            string artist = bestResolvedArtist;
+            string album = bestResolvedAlbum;
             _isAnyPlaying = playing;
             if (playing)
             {
@@ -1203,12 +1316,16 @@ public sealed class MediaAudioEngine : IDisposable
                 byte[]? freshBytes = null;
                 ulong freshHash = 0;
 
-                if (bestProps.Thumbnail is not null)
+                if (bestProps?.Thumbnail is not null)
                 {
                     try
                     {
-                        using var ras = await bestProps.Thumbnail.OpenReadAsync();
-                        if (ras.Size <= MaxThumbnailBytes)
+                        using var totalCts = new CancellationTokenSource(2500);
+                        using var ras = await AwaitWithTimeoutAsync(
+                            bestProps.Thumbnail.OpenReadAsync().AsTask(),
+                            2000,
+                            (Windows.Storage.Streams.IRandomAccessStreamWithContentType?)null);
+                        if (ras is not null && ras.Size <= MaxThumbnailBytes)
                         {
                             int initCap = ras.Size > 0 ? (int)Math.Min(ras.Size, 262_144UL) : 16384;
                             using var stream = ras.AsStreamForRead();
@@ -1216,8 +1333,9 @@ public sealed class MediaAudioEngine : IDisposable
                             byte[] buf = new byte[16384];
                             int totalRead = 0;
                             bool tooLarge = false;
+                            bool timedOut = false;
                             int read;
-                            while ((read = await stream.ReadAsync(buf, 0, buf.Length)) > 0)
+                            while ((read = await ReadStreamWithTimeoutAsync(stream, buf, 1500, totalCts.Token)) > 0)
                             {
                                 totalRead += read;
                                 if (totalRead > MaxThumbnailBytes)
@@ -1227,13 +1345,14 @@ public sealed class MediaAudioEngine : IDisposable
                                 }
                                 ms.Write(buf, 0, read);
                             }
-                            if (!tooLarge && ms.Length > 0)
+                            if (read < 0) timedOut = true;
+                            if (!tooLarge && !timedOut && ms.Length > 0)
                             {
                                 freshBytes = ms.ToArray();
                                 freshHash = ComputeFastHash(freshBytes);
                             }
                         }
-                        else
+                        else if (ras is not null)
                         {
                             AppLog.Write($"Thumbnail skipped ({bestAppName}): exceeded {MaxThumbnailBytes} bytes");
                         }
@@ -1418,10 +1537,22 @@ public sealed class MediaAudioEngine : IDisposable
             string ruleIdNoExe = r.AppId.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? r.AppId[..^4] : r.AppId;
             if ((!string.IsNullOrEmpty(r.AppId) && appId.Contains(r.AppId, StringComparison.OrdinalIgnoreCase))
                 || (ruleIdNoExe.Length >= 4 && ContainsWholeToken(appIdLower, ruleIdNoExe.ToLowerInvariant()))
-                || (!string.IsNullOrEmpty(r.AppName) && friendlyName.Equals(r.AppName, StringComparison.OrdinalIgnoreCase)))
+                || (!string.IsNullOrEmpty(r.AppName) && (friendlyName.Equals(r.AppName, StringComparison.OrdinalIgnoreCase)
+                    || (r.AppName.Length >= 4 && ContainsWholeToken(appIdLower, r.AppName.ToLowerInvariant())))))
                 return r;
         }
         return null;
+    }
+
+    private static bool IsKnownFirefoxAumid(string appId)
+    {
+        if (string.IsNullOrWhiteSpace(appId)) return false;
+        string lower = appId.ToLowerInvariant();
+        return lower.Contains("firefox")
+            || lower.Contains("308046b0af4a39cb")
+            || lower.Contains("e7cf176e110c211b")
+            || lower.Contains("6f193ccc56814779")
+            || lower.Contains("ca9422711ae1a81c");
     }
 
     private static bool IsSpotifyApp(string appId, string friendlyName) =>
@@ -1435,6 +1566,7 @@ public sealed class MediaAudioEngine : IDisposable
             || lower.Contains("msedge")
             || ContainsWholeToken(lower, "edge")
             || lower.Contains("brave")
+            || IsKnownFirefoxAumid(appId)
             || lower.Contains("firefox")
             || lower.Contains("opera")
             || lower.Contains("vivaldi");
@@ -1501,7 +1633,7 @@ public sealed class MediaAudioEngine : IDisposable
         if (lower.Contains("brave")) return "Brave";
         if (lower.Contains("msedge")) return "Edge";
         if (lower.Contains("chrome")) return "Chrome";
-        if (lower.Contains("firefox")) return "Firefox";
+        if (IsKnownFirefoxAumid(appId)) return "Firefox";
         if (lower.Contains("opera")) return "Opera";
         if (lower.Contains("zunemusic")) return "Media Player";
         if (lower.Contains("vlc")) return "VLC";

@@ -112,6 +112,7 @@ public partial class FlyoutWindow : Window
     private bool _updatingVolumeUi;
     private int _volPollTicks;
     private int _volRefreshPending;
+    private int _volRefreshQueued;
     private int _openingApp;
     private readonly object _volWriteLock = new();
     private float? _queuedAppVol;
@@ -509,7 +510,10 @@ public partial class FlyoutWindow : Window
     private void RefreshAppVolumeAsync()
     {
         if (System.Threading.Interlocked.CompareExchange(ref _volRefreshPending, 1, 0) != 0)
+        {
+            System.Threading.Interlocked.Exchange(ref _volRefreshQueued, 1);
             return;
+        }
 
         string targetApp = _currentAppName;
         _ = Task.Run(() =>
@@ -522,13 +526,18 @@ public partial class FlyoutWindow : Window
             if (Dispatcher.HasShutdownStarted) return;
             Dispatcher.BeginInvoke(() =>
             {
+                bool rerun = System.Threading.Interlocked.Exchange(ref _volRefreshQueued, 0) == 1;
                 if (!res.Available)
                 {
-                    FlyoutVolumeRow.Visibility = Visibility.Collapsed;
-                    return;
+                    if (!rerun)
+                        FlyoutVolumeRow.Visibility = Visibility.Collapsed;
                 }
-                if (!FlyoutVolumeSlider.IsMouseCaptureWithin)
+                else if (!FlyoutVolumeSlider.IsMouseCaptureWithin)
+                {
                     ApplyAppVolumeUi(_currentAppName.Length > 0 ? _currentAppName : targetApp, res.Volume, res.Muted);
+                }
+                if (rerun)
+                    RefreshAppVolumeAsync();
             });
         });
     }
