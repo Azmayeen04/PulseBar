@@ -2,6 +2,8 @@
 
 > **System Requirements:** Windows 10 (2004 / build 19041+) or Windows 11 with a **bottom-edge horizontal taskbar**. Built for **.NET 10 LTS** (`net10.0-windows10.0.19041.0`) with automatic roll-forward to newer .NET versions. *(Note: .NET 8 reached End of Support on November 10, 2026; .NET 10 LTS is recommended.)*
 
+<img width="985" height="55" alt="image" src="https://github.com/user-attachments/assets/c01905e7-41b2-42cb-b088-1fc9e16e1c4a" />
+
 ## Quick Start (x64 & ARM64)
 ### Option A — Download & Run (Recommended · No .NET Needed)
 1. Open **GitHub Releases** and download **`PulseBar-win-x64-Portable.zip`** (or `PulseBar-win-arm64-Portable.zip` for ARM64 laptops).
@@ -15,12 +17,20 @@
    - **Standard (`S`)**: compact (~2 MB) `PulseBar.exe` for PCs that already have the .NET 10+ Desktop Runtime installed.
    - Output includes `PulseBar.exe`, `uninstall.bat`, and `LICENSE`. User settings are saved cleanly in `%LOCALAPPDATA%\PulseBar\`.
 
+<p align="center">
+  <img width="330" height="286" alt="image" src="https://github.com/user-attachments/assets/e16d8b37-6aac-4586-9528-ac96b78fb8d8" />
+</p>
+
 ### Using PulseBar
 1. **Customize**: click the pill to open the **Flyout card** and click the gear icon (`⚙`), or right-click the widget / System Tray icon > **Customize PulseBar...**.
    - **Host Mode:** **Overlay** is the default (recommended for Windows 11). **Taskbar-Attached** is available as an experimental toggle (best for Windows 10).
    - **First-run note:** PulseBar defaults to **All Media** so Spotify, Apple Music, YouTube (Edge/Chrome/Brave), and podcasts appear immediately. Switch to **Music Only** anytime from the Tray Menu or Settings.
 2. **Move & Seek**: hold **Shift + Left-Drag** (or **Alt + Drag**) to place the pill anywhere (switches Dock Position to `Manual`), **Ctrl + Shift + Drag** to slide horizontally along the taskbar, or click/drag the **Flyout progress bar** to seek tracks.
 3. **Updating & Uninstalling**: to update, quit PulseBar from the System Tray and replace `PulseBar.exe`. To uninstall, run `uninstall.bat` (portable apps do not appear in Windows *Installed Apps*).
+
+<p align="center">
+<img width="377" height="417" alt="image" src="https://github.com/user-attachments/assets/f49d82ce-ebd5-48fa-bdc3-217f8dd89667" />
+</p>
 
 ## Privacy
 PulseBar runs **100% locally** on your PC. It makes **no internet requests**, sends **no telemetry or analytics**, and has no auto-updater. Audio captured via Windows WASAPI loopback stays strictly in RAM to render the visualizer and is never recorded or saved to disk. Album art is cached in memory only (up to 2 images). Settings and presets live in `%LOCALAPPDATA%\PulseBar\`. Errors are written locally to `pulsebar-error.log` (256 KB cap). Diagnostic logging is **off by default**; running `launch.bat --diag` (or `PulseBar.exe --diag`) writes app IDs, playback actions, and local executable paths to `pulsebar-diag.log` (512 KB cap) — review/redact paths before sharing logs publicly.
