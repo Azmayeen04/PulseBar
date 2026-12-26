@@ -941,11 +941,14 @@ public partial class SettingsWindow : Window
                 ? Math.Clamp(bundle.Settings.FlyoutOpacity, 0.15, 1.0)
                 : 0.48;
             double fScale = double.IsFinite(bundle.Settings.FontScale) && bundle.Settings.FontScale > 0
-                ? Math.Clamp(bundle.Settings.FontScale, 0.85, 1.35)
+                ? Math.Clamp(bundle.Settings.FontScale, 0.85, 1.45)
                 : 1.0;
-            int maxW = bundle.Settings.WidgetMaxWidth > 0
-                ? Math.Clamp(bundle.Settings.WidgetMaxWidth, 160, 420)
-                : 250;
+            double maxW = double.IsFinite(bundle.Settings.WidgetMaxWidth) && bundle.Settings.WidgetMaxWidth > 0
+                ? Math.Clamp(bundle.Settings.WidgetMaxWidth, 160.0, 420.0)
+                : 250.0;
+            double flyoutR = double.IsFinite(bundle.Settings.FlyoutCornerRadius) && bundle.Settings.FlyoutCornerRadius > 0
+                ? Math.Clamp(bundle.Settings.FlyoutCornerRadius, 6.0, 20.0)
+                : 10.0;
 
             _loading = true;
             _settings = bundle.Settings with
@@ -956,7 +959,7 @@ public partial class SettingsWindow : Window
                 FlyoutOpacity = fOpacity,
                 FontScale = fScale,
                 WidgetMaxWidth = maxW,
-                FlyoutCornerRadius = Math.Clamp(bundle.Settings.FlyoutCornerRadius <= 0 ? 10 : bundle.Settings.FlyoutCornerRadius, 6, 20),
+                FlyoutCornerRadius = flyoutR,
                 Performance = bundle.Settings.Performance ?? new PerformanceConfig(),
                 TrayMenu = bundle.Settings.TrayMenu ?? new TrayMenuConfig(),
                 Hotkeys = bundle.Settings.Hotkeys ?? new HotkeyConfig(),
