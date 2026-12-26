@@ -314,6 +314,9 @@ public partial class MainWindow : Window
     private WidgetSettings _settings = new();
     private List<VisualizerPreset> _presets = new();
     private MediaTrackInfo? _lastTrack;
+    private readonly long _startedTicks = Environment.TickCount64;
+    private DispatcherTimer? _singleClickTimer;
+    private bool _suppressSingleClickUp;
     private ImageSource? _cachedArtSource;
     private ulong _renderedThumbHash;
     private readonly Dictionary<ulong, ImageSource> _artBitmapCache = new();
@@ -776,6 +779,7 @@ public partial class MainWindow : Window
             _guardTimer.Start();
             Visualizer.BassEnergySampled += OnBassEnergySampled;
             _engine.ActiveTrackChanged += OnTrackChanged;
+            _engine.OutputDeviceChanged += OnOutputDeviceChanged;
             await _engine.InitializeAsync(_settings);
             AppLog.Write("MediaAudioEngine initialized.");
         }
@@ -1292,7 +1296,13 @@ public partial class MainWindow : Window
             ToggleAutoStart,
             ResetPosition,
             () => { PrepareForShutdown(); Application.Current.Shutdown(); },
-            () => EnsureTopmostAboveTaskbar(force: false));
+            () => EnsureTopmostAboveTaskbar(force: false),
+            () => _ = _engine.PreviousTrackAsync(),
+            () => _ = _engine.TogglePlayPauseAsync(),
+            () => _ = _engine.NextTrackAsync(),
+            ToggleActiveAppMute,
+            CycleActivePreset,
+            CopyNowPlayingTrack);
         return _contextMenuWindow;
     }
 
@@ -1311,8 +1321,9 @@ public partial class MainWindow : Window
         bool isLight = ResolveIsLightTheme(_settings.TaskbarTheme);
         double fs = _settings.FontScale <= 0 ? 1.0 : _settings.FontScale;
         Color accent = _lastTrack?.PrimaryColor ?? Color.FromRgb(59, 130, 246);
+        string activePresetName = _presets.FirstOrDefault(p => p.Id == _settings.ActivePresetId)?.Name ?? "Default";
         menu.ApplyTheme(isLight, _settings.Aesthetic, _settings.Performance.LowGpuFlatMode, fs, accent);
-        menu.UpdateState(_settings, _userHidden, IsAutoStartEnabled(), _isEmbeddedInTaskbar, _lastTrack);
+        menu.UpdateState(_settings, _userHidden, IsAutoStartEnabled(), _isEmbeddedInTaskbar, _lastTrack, activePresetName);
 
         if (fromTray && GetCursorPos(out POINT pt))
         {
@@ -1560,7 +1571,13 @@ public partial class MainWindow : Window
             _settings.FlyoutOpacity <= 0 ? 0.48 : _settings.FlyoutOpacity,
             _settings.Aesthetic,
             _settings.Performance.LowGpuFlatMode,
-            fs);
+            fs,
+            _lastTrack?.PrimaryColor,
+            _lastTrack?.SecondaryColor,
+            _settings.FlyoutCornerRadius,
+            _settings.FlyoutCompact,
+            _settings.ShowFlyoutVolume,
+            _settings.ShowFlyoutOutput);
 
         App.ApplyWindowRenderMode(this, _settings.Performance.LowGpuFlatMode);
         if (_flyoutWindow is not null)
@@ -2617,7 +2634,19 @@ public partial class MainWindow : Window
         sb.AppendLine($"Config Host Mode: {_settings.TaskbarHostMode} | DockSlot: {_settings.DockSlot} | TargetMonitor: {_settings.TargetMonitor}");
         sb.AppendLine($"Embedded: {_isEmbeddedInTaskbar} | ForceFallback: {App.ForceOverlayFallback} | TrayValid: {_trayHwnd != IntPtr.Zero && IsWindow(_trayHwnd)}");
         sb.AppendLine($"DPI: {_dpiScaleX:F2}x / {_dpiScaleY:F2}x | FullscreenHidden: {_fullscreenHidden} | UserHidden: {_userHidden}");
-        sb.AppendLine($"WorkingSet: {Environment.WorkingSet / (1024 * 1024)} MB");
+        long privateMb = 0;
+        try
+        {
+            using var self = Process.GetCurrentProcess();
+            privateMb = self.PrivateMemorySize64 / (1024 * 1024);
+        }
+        catch { }
+        long managedMb = GC.GetTotalMemory(false) / (1024 * 1024);
+        var uptime = TimeSpan.FromMilliseconds(Math.Max(0, Environment.TickCount64 - _startedTicks));
+        string presetName = _presets.FirstOrDefault(p => p.Id == _settings.ActivePresetId)?.Name ?? _settings.ActivePresetId;
+        sb.AppendLine($"WorkingSet: {Environment.WorkingSet / (1024 * 1024)} MB | PrivateMem: {privateMb} MB | ManagedHeap: {managedMb} MB");
+        sb.AppendLine($"Uptime: {(int)uptime.TotalHours}h {uptime.Minutes}m {uptime.Seconds}s | Sessions: {_engine.ActiveSessionCount} | Device: {_engine.GetDefaultOutputDeviceName()}");
+        sb.AppendLine($"Theme: {_settings.Aesthetic} | Flyout: {_settings.FlyoutTheme} (Compact={_settings.FlyoutCompact}, R={_settings.FlyoutCornerRadius:F0}) | Preset: {presetName}");
         string errLog = Path.Combine(AppLog.LogDir, "pulsebar-error.log");
         if (File.Exists(errLog))
         {
@@ -3095,6 +3124,36 @@ public partial class MainWindow : Window
         });
     }
 
+    private void OnOutputDeviceChanged(string deviceName)
+    {
+        if (Dispatcher.HasShutdownStarted) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_lastTrack is not null)
+                _lastTrack = _lastTrack with { OutputDeviceName = deviceName };
+            _flyoutWindow?.UpdateOutputDevice(deviceName);
+        });
+    }
+
+    private void SyncFlyoutThemeIfVisible()
+    {
+        if (_flyoutWindow is not { IsVisible: true }) return;
+        if (_settings.FlyoutTheme is not ("album-tint" or "acrylic")) return;
+        _flyoutWindow.ApplyTheme(
+            ResolveIsLightTheme(_settings.TaskbarTheme),
+            _settings.FlyoutTheme,
+            _settings.FlyoutOpacity <= 0 ? 0.48 : _settings.FlyoutOpacity,
+            _settings.Aesthetic,
+            _settings.Performance.LowGpuFlatMode,
+            _settings.FontScale <= 0 ? 1.0 : _settings.FontScale,
+            _lastTrack?.PrimaryColor,
+            _lastTrack?.SecondaryColor,
+            _settings.FlyoutCornerRadius,
+            _settings.FlyoutCompact,
+            _settings.ShowFlyoutVolume,
+            _settings.ShowFlyoutOutput);
+    }
+
     private void OnTrackChanged(MediaTrackInfo? track)
     {
         if (Dispatcher.HasShutdownStarted) return;
@@ -3239,7 +3298,10 @@ public partial class MainWindow : Window
                                 if (!ReferenceEquals(ArtFrame.Background, _trayArtBgBrush))
                                     ArtFrame.Background = _trayArtBgBrush;
                                 if (_flyoutWindow is { IsVisible: true })
+                                {
+                                    SyncFlyoutThemeIfVisible();
                                     _flyoutWindow.UpdateTrack(_lastTrack, _settings.FilterMode, bmp);
+                                }
                             });
                         }
                         catch
@@ -3273,7 +3335,10 @@ public partial class MainWindow : Window
             }
 
             if (_flyoutWindow is { IsVisible: true })
+            {
+                SyncFlyoutThemeIfVisible();
                 _flyoutWindow.UpdateTrack(track, _settings.FilterMode, _cachedArtSource);
+            }
         });
     }
 
@@ -3423,6 +3488,18 @@ public partial class MainWindow : Window
         _contextMenuWindow?.HideMenu();
         if (FindVisualParent<Button>(e.OriginalSource as DependencyObject) is not null)
             return;
+
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2 &&
+            _settings.DoubleClickAction is not (null or "" or "off") &&
+            (Keyboard.Modifiers & (ModifierKeys.Shift | ModifierKeys.Alt)) == ModifierKeys.None)
+        {
+            _singleClickTimer?.Stop();
+            _suppressSingleClickUp = true;
+            ExecuteDoubleClickAction();
+            e.Handled = true;
+            return;
+        }
+        _suppressSingleClickUp = false;
 
         if (!_settings.LockPosition &&
             !_isDragging &&
@@ -3606,7 +3683,13 @@ public partial class MainWindow : Window
             _settings.FlyoutOpacity <= 0 ? 0.48 : _settings.FlyoutOpacity,
             _settings.Aesthetic,
             _settings.Performance.LowGpuFlatMode,
-            _settings.FontScale <= 0 ? 1.0 : _settings.FontScale);
+            _settings.FontScale <= 0 ? 1.0 : _settings.FontScale,
+            _lastTrack?.PrimaryColor,
+            _lastTrack?.SecondaryColor,
+            _settings.FlyoutCornerRadius,
+            _settings.FlyoutCompact,
+            _settings.ShowFlyoutVolume,
+            _settings.ShowFlyoutOutput);
         _flyoutWindow.UpdateTrack(_lastTrack, _settings.FilterMode, _cachedArtSource);
         return _flyoutWindow;
     }
@@ -3622,13 +3705,21 @@ public partial class MainWindow : Window
             EnsureTopmostAboveTaskbar(force: false);
             return;
         }
+        _engine.RequestOutputDeviceRefresh();
         flyout.ApplyTheme(
             ResolveIsLightTheme(_settings.TaskbarTheme),
             _settings.FlyoutTheme,
             _settings.FlyoutOpacity <= 0 ? 0.48 : _settings.FlyoutOpacity,
             _settings.Aesthetic,
             _settings.Performance.LowGpuFlatMode,
-            _settings.FontScale <= 0 ? 1.0 : _settings.FontScale);
+            _settings.FontScale <= 0 ? 1.0 : _settings.FontScale,
+            _lastTrack?.PrimaryColor,
+            _lastTrack?.SecondaryColor,
+            _settings.FlyoutCornerRadius,
+            _settings.FlyoutCompact,
+            _settings.ShowFlyoutVolume,
+            _settings.ShowFlyoutOutput);
+        flyout.UpdateOutputDevice(_engine.GetDefaultOutputDeviceName());
         flyout.UpdateTrack(_lastTrack, _settings.FilterMode, _cachedArtSource);
         double w = ActualWidth > 20 ? ActualWidth : 220;
         var (sx, sy) = GetWidgetScreenOriginDip();
@@ -3653,6 +3744,11 @@ public partial class MainWindow : Window
         if (FindVisualParent<Button>(e.OriginalSource as DependencyObject) is not null)
             return;
 
+        if (_suppressSingleClickUp)
+        {
+            _suppressSingleClickUp = false;
+            return;
+        }
         Point up = e.GetPosition(this);
         if (Math.Abs(up.X - _mouseDownPoint.X) < 5 && Math.Abs(up.Y - _mouseDownPoint.Y) < 5)
         {
@@ -3669,7 +3765,43 @@ public partial class MainWindow : Window
                 return;
             }
 
-            ToggleFlyoutAtWidget();
+            if (_settings.DoubleClickAction is null or "" or "off")
+            {
+                ToggleFlyoutAtWidget();
+            }
+            else
+            {
+                _singleClickTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+                _singleClickTimer.Stop();
+                _singleClickTimer.Tick -= OnSingleClickTimerTick;
+                _singleClickTimer.Tick += OnSingleClickTimerTick;
+                _singleClickTimer.Start();
+            }
+        }
+    }
+
+    private void OnSingleClickTimerTick(object? sender, EventArgs e)
+    {
+        _singleClickTimer?.Stop();
+        ToggleFlyoutAtWidget();
+    }
+
+    private void ExecuteDoubleClickAction()
+    {
+        switch (_settings.DoubleClickAction)
+        {
+            case "play-pause":
+                _ = _engine.TogglePlayPauseAsync();
+                break;
+            case "next-track":
+                _ = _engine.NextTrackAsync();
+                break;
+            case "open-app":
+                _engine.FocusOrLaunchActiveApp();
+                break;
+            case "settings":
+                OpenSettingsWindow();
+                break;
         }
     }
 
@@ -3842,6 +3974,40 @@ public partial class MainWindow : Window
         _settingsWindow?.RefreshFilterMode(_settings);
         SaveSettings();
         _engine.UpdateSettings(_settings);
+    }
+
+    private void ToggleActiveAppMute()
+    {
+        _ = Task.Run(() =>
+        {
+            var cur = _engine.GetActiveAppVolume();
+            if (!cur.Available) return;
+            _engine.SetActiveAppVolume(null, !cur.Muted);
+            Dispatcher.BeginInvoke(() => _flyoutWindow?.RefreshAppVolume());
+        });
+    }
+
+    private void CycleActivePreset()
+    {
+        if (_presets.Count == 0) return;
+        int idx = _presets.FindIndex(p => p.Id == _settings.ActivePresetId);
+        var nextPreset = _presets[(idx + 1) % _presets.Count];
+        _settings = _settings with { ActivePresetId = nextPreset.Id };
+        ApplyLiveCustomization(_settings, _presets);
+        _settingsWindow?.RefreshPresetSelection(_settings);
+    }
+
+    private void CopyNowPlayingTrack()
+    {
+        if (_lastTrack is null || string.IsNullOrWhiteSpace(_lastTrack.Title)) return;
+        try
+        {
+            string formatted = string.IsNullOrWhiteSpace(_lastTrack.Artist)
+                ? _lastTrack.Title
+                : $"{_lastTrack.Title} — {_lastTrack.Artist}";
+            Clipboard.SetText(formatted);
+        }
+        catch { }
     }
 
     private void ToggleHostMode()
@@ -4097,6 +4263,7 @@ public partial class MainWindow : Window
         try { _dragTimer.Stop(); } catch { }
         try { _marqueeTimer.Stop(); } catch { }
         try { _saveTimer.Stop(); } catch { }
+        try { _singleClickTimer?.Stop(); } catch { }
         FlushPendingSaves(synchronous: true);
         try { RemoveTrayIcon(); } catch { }
     }
@@ -4136,6 +4303,7 @@ public partial class MainWindow : Window
         Visualizer.BassEnergySampled -= OnBassEnergySampled;
         Visualizer.SetHostVisible(false);
         _engine.ActiveTrackChanged -= OnTrackChanged;
+        _engine.OutputDeviceChanged -= OnOutputDeviceChanged;
         if (_hwnd != IntPtr.Zero)
         {
             HwndSource.FromHwnd(_hwnd)?.RemoveHook(WndProc);

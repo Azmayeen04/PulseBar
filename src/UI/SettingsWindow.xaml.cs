@@ -4,11 +4,13 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using Microsoft.Win32;
 
 namespace PulseBar;
 
@@ -32,6 +34,7 @@ public partial class SettingsWindow : Window
     private readonly Func<string>? _buildDiagnostics;
     private WidgetSettings _settings;
     private List<VisualizerPreset> _presets;
+    private System.Windows.Threading.DispatcherTimer? _diagResetTimer;
     private string? _recordingSlot;
     private bool _loading = true;
 
@@ -59,6 +62,7 @@ public partial class SettingsWindow : Window
         };
         Closed += (_, _) =>
         {
+            _diagResetTimer?.Stop();
             AppRulesPanel.Children.Clear();
             AestheticBox.ItemsSource = null;
             FlyoutThemeBox.ItemsSource = null;
@@ -69,6 +73,7 @@ public partial class SettingsWindow : Window
             RuleTypeBox.ItemsSource = null;
             ScrollActionBox.ItemsSource = null;
             RightClickActionBox.ItemsSource = null;
+            DoubleClickActionBox.ItemsSource = null;
             PresetBox.ItemsSource = null;
             ModeBox.ItemsSource = null;
             ColorModeBox.ItemsSource = null;
@@ -88,11 +93,9 @@ public partial class SettingsWindow : Window
         FlyoutThemeBox.ItemsSource = new[]
         {
             new OptionItem("translucent", "Neutral Glass"),
-            new OptionItem("clear-frost", "Clear Frost"),
-            new OptionItem("obsidian", "Obsidian"),
-            new OptionItem("acrylic", "Album Acrylic"),
-            new OptionItem("solid", "Solid Card"),
-            new OptionItem("auto", "Match Widget Pill"),
+            new OptionItem("album-tint", "Album Wash"),
+            new OptionItem("clear-frost", "Crystal Frost"),
+            new OptionItem("obsidian", "Midnight Solid"),
         };
 
         DockSlotBox.ItemsSource = new[]
@@ -146,6 +149,15 @@ public partial class SettingsWindow : Window
             new OptionItem("play-pause", "Play / Pause"),
             new OptionItem("next-track", "Next Track"),
             new OptionItem("switch-session", "Switch Audio Source"),
+        };
+
+        DoubleClickActionBox.ItemsSource = new[]
+        {
+            new OptionItem("off", "Off (Fast single-click)"),
+            new OptionItem("play-pause", "Play / Pause"),
+            new OptionItem("next-track", "Next Track"),
+            new OptionItem("open-app", "Open Active App"),
+            new OptionItem("settings", "Open Settings"),
         };
 
         ModeBox.ItemsSource = new[]
@@ -221,14 +233,27 @@ public partial class SettingsWindow : Window
         WidgetOpacitySlider.Value = Math.Clamp(Math.Round((_settings.WidgetOpacity <= 0 ? 0.70 : _settings.WidgetOpacity) * 100), 15, 100);
         WidgetWidthSlider.Value = Math.Clamp(Math.Round(_settings.WidgetMaxWidth <= 0 ? 250 : _settings.WidgetMaxWidth), 160, 420);
         FontScaleSlider.Value = Math.Clamp(Math.Round((_settings.FontScale <= 0 ? 1.0 : _settings.FontScale) * 100), 85, 145);
-        FlyoutThemeBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.FlyoutTheme) ? "translucent" : _settings.FlyoutTheme;
+        string normalizedFlyoutTheme = _settings.FlyoutTheme switch
+        {
+            "acrylic" => "album-tint",
+            "solid" => "obsidian",
+            "auto" => "translucent",
+            "album-tint" or "clear-frost" or "obsidian" or "translucent" => _settings.FlyoutTheme,
+            _ => "translucent",
+        };
+        FlyoutThemeBox.SelectedValue = normalizedFlyoutTheme;
         FlyoutOpacitySlider.Value = Math.Clamp(Math.Round((_settings.FlyoutOpacity <= 0 ? 0.48 : _settings.FlyoutOpacity) * 100), 15, 100);
+        FlyoutCornerRadiusSlider.Value = Math.Clamp(Math.Round(_settings.FlyoutCornerRadius <= 0 ? 10 : _settings.FlyoutCornerRadius), 6, 20);
+        FlyoutCompactCheck.IsChecked = _settings.FlyoutCompact;
+        ShowFlyoutVolumeCheck.IsChecked = _settings.ShowFlyoutVolume;
+        ShowFlyoutOutputCheck.IsChecked = _settings.ShowFlyoutOutput;
         DockSlotBox.SelectedValue = _settings.DockSlot;
         TargetMonitorBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.TargetMonitor) ? "primary" : _settings.TargetMonitor;
         HostModeBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.TaskbarHostMode) ? "overlay" : _settings.TaskbarHostMode;
         ThemeBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.TaskbarTheme) ? "auto" : _settings.TaskbarTheme;
         ScrollActionBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.ScrollAction) ? "switch-session" : _settings.ScrollAction;
         RightClickActionBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.RightClickAction) ? "menu" : _settings.RightClickAction;
+        DoubleClickActionBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.DoubleClickAction) ? "off" : _settings.DoubleClickAction;
         OffsetXSlider.Value = _settings.OffsetX;
         OffsetYSlider.Value = _settings.OffsetY;
         ShowTextCheck.IsChecked = _settings.ShowTrackText;
@@ -243,6 +268,8 @@ public partial class SettingsWindow : Window
         AutoStartCheck.IsChecked = MainWindow.IsAutoStartEnabled();
 
         var tm = _settings.TrayMenu ?? new TrayMenuConfig();
+        TrayPresetCheck.IsChecked = tm.ShowPreset;
+        TrayCopyTrackCheck.IsChecked = tm.ShowCopyTrack;
         TrayFilterCheck.IsChecked = tm.ShowFilter;
         TrayDockCheck.IsChecked = tm.ShowDock;
         TrayHostModeCheck.IsChecked = tm.ShowHostMode;
@@ -281,6 +308,16 @@ public partial class SettingsWindow : Window
         _loading = true;
         _settings = updated;
         FilterBox.SelectedValue = updated.FilterMode;
+        _loading = false;
+    }
+
+    public void RefreshPresetSelection(WidgetSettings updated)
+    {
+        _loading = true;
+        _settings = updated;
+        PresetBox.SelectedValue = updated.ActivePresetId;
+        LoadActivePresetControls();
+        UpdateLabels();
         _loading = false;
     }
 
@@ -551,6 +588,7 @@ public partial class SettingsWindow : Window
         WidgetWidthLabel.Text = $"Widget Max Width: {WidgetWidthSlider.Value:F0} px";
         FontScaleLabel.Text = $"Text & Button Size: {FontScaleSlider.Value:F0}%";
         FlyoutOpacityLabel.Text = $"Card Opacity: {FlyoutOpacitySlider.Value:F0}%";
+        FlyoutCornerRadiusLabel.Text = $"Card Corner Radius: {FlyoutCornerRadiusSlider.Value:F0} px";
         OffsetXLabel.Text = $"X Offset: {OffsetXSlider.Value:F0} px";
         OffsetYLabel.Text = $"Y Offset: {OffsetYSlider.Value:F0} px";
         BarCountLabel.Text = $"Bands: {BarCountSlider.Value:F0}";
@@ -689,6 +727,10 @@ public partial class SettingsWindow : Window
             FontScale = Math.Clamp(FontScaleSlider.Value / 100.0, 0.85, 1.45),
             FlyoutTheme = FlyoutThemeBox.SelectedValue as string ?? _settings.FlyoutTheme,
             FlyoutOpacity = Math.Clamp(FlyoutOpacitySlider.Value / 100.0, 0.15, 1.0),
+            FlyoutCornerRadius = Math.Clamp(FlyoutCornerRadiusSlider.Value, 6.0, 20.0),
+            FlyoutCompact = FlyoutCompactCheck.IsChecked == true,
+            ShowFlyoutVolume = ShowFlyoutVolumeCheck.IsChecked == true,
+            ShowFlyoutOutput = ShowFlyoutOutputCheck.IsChecked == true,
             DockSlot = slot,
             DockMode = slot == "above-taskbar" ? "above-taskbar" : "on-taskbar",
             TargetMonitor = TargetMonitorBox.SelectedValue as string ?? _settings.TargetMonitor,
@@ -699,6 +741,7 @@ public partial class SettingsWindow : Window
             TaskbarTheme = theme,
             ScrollAction = ScrollActionBox.SelectedValue as string ?? _settings.ScrollAction,
             RightClickAction = RightClickActionBox.SelectedValue as string ?? _settings.RightClickAction,
+            DoubleClickAction = DoubleClickActionBox.SelectedValue as string ?? _settings.DoubleClickAction,
             OffsetX = OffsetXSlider.Value,
             OffsetY = OffsetYSlider.Value,
             ShowTrackText = showText,
@@ -712,6 +755,8 @@ public partial class SettingsWindow : Window
             FilterMode = FilterBox.SelectedValue as string ?? _settings.FilterMode,
             TrayMenu = new TrayMenuConfig
             {
+                ShowPreset = TrayPresetCheck.IsChecked == true,
+                ShowCopyTrack = TrayCopyTrackCheck.IsChecked == true,
                 ShowFilter = TrayFilterCheck.IsChecked == true,
                 ShowDock = TrayDockCheck.IsChecked == true,
                 ShowHostMode = TrayHostModeCheck.IsChecked == true,
@@ -807,6 +852,128 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private static readonly JsonSerializerOptions BackupWriteJsonOpts = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions BackupReadJsonOpts = new() { AllowTrailingCommas = true, ReadCommentHandling = JsonCommentHandling.Skip };
+
+    private sealed record BackupBundle(
+        [property: System.Text.Json.Serialization.JsonPropertyName("version")] string Version,
+        [property: System.Text.Json.Serialization.JsonPropertyName("settings")] WidgetSettings Settings,
+        [property: System.Text.Json.Serialization.JsonPropertyName("presets")] List<VisualizerPreset> Presets);
+
+    private void OnExportSettingsClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dlg = new SaveFileDialog
+            {
+                Title = "Export PulseBar Backup",
+                Filter = "PulseBar Backup (*.json)|*.json",
+                FileName = $"pulsebar-backup-{DateTime.Now:yyyyMMdd}.json",
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            var bundle = new BackupBundle("1.1.0", _settings, _presets);
+            string json = JsonSerializer.Serialize(bundle, BackupWriteJsonOpts);
+            File.WriteAllText(dlg.FileName, json);
+            MessageBox.Show(this, "Settings and presets exported successfully.", "PulseBar Backup", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            AppLog.WriteError("ExportSettings", ex);
+            MessageBox.Show(this, $"Could not export backup: {ex.Message}", "PulseBar Backup", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnImportSettingsClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Import PulseBar Backup",
+                Filter = "PulseBar Backup (*.json)|*.json",
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            string json = File.ReadAllText(dlg.FileName);
+            var bundle = JsonSerializer.Deserialize<BackupBundle>(json, BackupReadJsonOpts);
+            if (bundle?.Settings is null)
+            {
+                MessageBox.Show(this, "Selected file is not a valid PulseBar backup.", "PulseBar Backup", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            var confirm = MessageBox.Show(
+                this,
+                "Replace your current PulseBar settings and presets with this backup?",
+                "Import Backup",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question,
+                MessageBoxResult.No);
+            if (confirm != MessageBoxResult.Yes) return;
+
+            var cleanPresets = bundle.Presets?
+                .Where(p => p is not null && !string.IsNullOrWhiteSpace(p.Id))
+                .Select(p => p with
+                {
+                    BarCount = Math.Clamp(p.BarCount <= 0 ? 16 : p.BarCount, 4, 48),
+                    BarWidth = Math.Clamp(double.IsFinite(p.BarWidth) && p.BarWidth > 0 ? p.BarWidth : 3, 1.5, 10),
+                    BarGap = Math.Clamp(double.IsFinite(p.BarGap) && p.BarGap >= 0 ? p.BarGap : 2, 0, 8),
+                    Sensitivity = Math.Clamp(double.IsFinite(p.Sensitivity) && p.Sensitivity > 0 ? p.Sensitivity : 1.15, 0.3, 3.0),
+                    Smoothing = Math.Clamp(double.IsFinite(p.Smoothing) ? p.Smoothing : 0.72, 0.15, 0.95),
+                })
+                .ToList();
+            if (cleanPresets is { Count: > 0 })
+                _presets = cleanPresets;
+
+            string importedTheme = (bundle.Settings.FlyoutTheme ?? "translucent").Trim().ToLowerInvariant() switch
+            {
+                "acrylic" => "album-tint",
+                "solid" => "obsidian",
+                "auto" => "translucent",
+                "album-tint" or "clear-frost" or "obsidian" or "translucent" => bundle.Settings.FlyoutTheme!.Trim().ToLowerInvariant(),
+                _ => "translucent",
+            };
+            string activePresetId = _presets.Any(p => p.Id == bundle.Settings.ActivePresetId)
+                ? bundle.Settings.ActivePresetId
+                : (_presets.Count > 0 ? _presets[0].Id : "fluent-spectrum");
+            double wOpacity = double.IsFinite(bundle.Settings.WidgetOpacity) && bundle.Settings.WidgetOpacity > 0
+                ? Math.Clamp(bundle.Settings.WidgetOpacity, 0.15, 1.0)
+                : 0.7;
+            double fOpacity = double.IsFinite(bundle.Settings.FlyoutOpacity) && bundle.Settings.FlyoutOpacity > 0
+                ? Math.Clamp(bundle.Settings.FlyoutOpacity, 0.15, 1.0)
+                : 0.48;
+            double fScale = double.IsFinite(bundle.Settings.FontScale) && bundle.Settings.FontScale > 0
+                ? Math.Clamp(bundle.Settings.FontScale, 0.85, 1.35)
+                : 1.0;
+            int maxW = bundle.Settings.WidgetMaxWidth > 0
+                ? Math.Clamp(bundle.Settings.WidgetMaxWidth, 160, 420)
+                : 250;
+
+            _loading = true;
+            _settings = bundle.Settings with
+            {
+                ActivePresetId = activePresetId,
+                FlyoutTheme = importedTheme,
+                WidgetOpacity = wOpacity,
+                FlyoutOpacity = fOpacity,
+                FontScale = fScale,
+                WidgetMaxWidth = maxW,
+                FlyoutCornerRadius = Math.Clamp(bundle.Settings.FlyoutCornerRadius <= 0 ? 10 : bundle.Settings.FlyoutCornerRadius, 6, 20),
+                Performance = bundle.Settings.Performance ?? new PerformanceConfig(),
+                TrayMenu = bundle.Settings.TrayMenu ?? new TrayMenuConfig(),
+                Hotkeys = bundle.Settings.Hotkeys ?? new HotkeyConfig(),
+                AppRules = bundle.Settings.AppRules?.Where(r => r is not null && !string.IsNullOrWhiteSpace(r.AppId)).ToList() ?? [],
+            };
+            ApplyWindowTheme(MainWindow.ResolveIsLightTheme(_settings.TaskbarTheme));
+            LoadControlsFromState();
+            _loading = false;
+            _onApply(_settings, _presets);
+        }
+        catch (Exception ex)
+        {
+            AppLog.WriteError("ImportSettings", ex);
+            MessageBox.Show(this, $"Could not import backup: {ex.Message}", "PulseBar Backup", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void OnCopyDiagnosticsClick(object sender, RoutedEventArgs e)
     {
         try
@@ -814,13 +981,17 @@ public partial class SettingsWindow : Window
             string report = _buildDiagnostics?.Invoke() ?? $"PulseBar Diagnostics{Environment.NewLine}OS: {Environment.OSVersion}";
             Clipboard.SetText(report);
             CopyDiagButton.Content = "Copied!";
-            var resetTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
-            resetTimer.Tick += (_, _) =>
+            if (_diagResetTimer is null)
             {
-                resetTimer.Stop();
-                CopyDiagButton.Content = "Copy Diagnostics";
-            };
-            resetTimer.Start();
+                _diagResetTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+                _diagResetTimer.Tick += (_, _) =>
+                {
+                    _diagResetTimer.Stop();
+                    CopyDiagButton.Content = "Diagnostics";
+                };
+            }
+            _diagResetTimer.Stop();
+            _diagResetTimer.Start();
         }
         catch (Exception ex)
         {

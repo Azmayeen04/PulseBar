@@ -29,13 +29,26 @@ if defined LOCALAPPDATA (
 )
 echo.
 set "CONFIRM="
-set /p "CONFIRM=Stop PulseBar, remove Startup entries, delete PulseBar files & settings? (Y/N): "
+set /p "CONFIRM=Stop PulseBar, remove Startup entries & delete program files? (Y/N): "
 if not defined CONFIRM goto :SKIP_REMOVE
 set "CONFIRM=%CONFIRM:"=%"
 set "CONFIRM=%CONFIRM: =%"
-if /i "%CONFIRM%"=="Y" goto :DO_UNINSTALL
-if /i "%CONFIRM%"=="YES" goto :DO_UNINSTALL
+if /i "%CONFIRM%"=="Y" goto :ASK_SETTINGS
+if /i "%CONFIRM%"=="YES" goto :ASK_SETTINGS
 goto :SKIP_REMOVE
+
+:ASK_SETTINGS
+set "DELETE_DATA=0"
+if not defined LOCALAPPDATA goto :DO_UNINSTALL
+echo.
+set "DEL_CHOICE="
+set /p "DEL_CHOICE=Also delete saved settings, presets & logs in %LOCALAPPDATA%\PulseBar? (Y/N) [Default: N]: "
+if not defined DEL_CHOICE goto :DO_UNINSTALL
+set "DEL_CHOICE=%DEL_CHOICE:"=%"
+set "DEL_CHOICE=%DEL_CHOICE: =%"
+if /i "%DEL_CHOICE%"=="Y" set "DELETE_DATA=1"
+if /i "%DEL_CHOICE%"=="YES" set "DELETE_DATA=1"
+goto :DO_UNINSTALL
 
 :DO_UNINSTALL
 echo.
@@ -78,6 +91,12 @@ for %%F in (
   if exist "%SCRIPT_DIR%\%%F" del /f /q "%SCRIPT_DIR%\%%F" >nul 2>nul
 )
 
+if "%DELETE_DATA%"=="0" (
+  if defined LOCALAPPDATA if exist "%LOCALAPPDATA%\PulseBar" (
+    echo [+] Kept saved settings and presets in "%LOCALAPPDATA%\PulseBar".
+  )
+  goto :AFTER_APPDATA
+)
 if defined LOCALAPPDATA (
   if exist "%LOCALAPPDATA%\PulseBar\settings.json" del /f /q "%LOCALAPPDATA%\PulseBar\settings.json" >nul 2>nul
   if exist "%LOCALAPPDATA%\PulseBar\settings.json.tmp" del /f /q "%LOCALAPPDATA%\PulseBar\settings.json.tmp" >nul 2>nul
@@ -102,6 +121,7 @@ if defined LOCALAPPDATA (
     echo [+] Removed PulseBar AppData settings and logs.
   )
 )
+:AFTER_APPDATA
 if defined TEMP if exist "%TEMP%\.net\PulseBar" rmdir /s /q "%TEMP%\.net\PulseBar" 2>nul
 
 if exist "%SCRIPT_DIR%\PulseBar.exe" (

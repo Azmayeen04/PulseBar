@@ -3,11 +3,16 @@
   "widgetOpacity": 1,
   "flyoutTheme": "acrylic",
   "flyoutOpacity": 0.85,
+  "flyoutCornerRadius": 10,
+  "flyoutCompact": false,
+  "showFlyoutVolume": true,
+  "showFlyoutOutput": true,
   "fontScale": 1.15,
-  "widgetMaxWidth": 260,
+  "widgetMaxWidth": 250,
   "scrollLongTitles": false,
   "scrollAction": "switch-session",
   "rightClickAction": "menu",
+  "doubleClickAction": "off",
   "dockMode": "on-taskbar",
   "dockSlot": "auto",
   "targetMonitor": "primary",
@@ -29,7 +34,9 @@
     "showDock": false,
     "showHostMode": false,
     "showAutoStart": false,
-    "showResetPosition": false
+    "showResetPosition": false,
+    "showPreset": true,
+    "showCopyTrack": true
   },
   "hotkeys": {
     "toggleFlyout": "",

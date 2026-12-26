@@ -12,14 +12,14 @@
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
     <AssemblyName>PulseBar</AssemblyName>
-    <Version>1.0.2</Version>
+    <Version>1.1.0</Version>
     <AssemblyTitle>PulseBar</AssemblyTitle>
     <Product>PulseBar</Product>
     <Company>PulseBar Contributors</Company>
     <NeutralLanguage>en-US</NeutralLanguage>
     <Description>Lightweight Windows taskbar media visualizer</Description>
     <Copyright>Copyright (c) 2026 PulseBar Contributors</Copyright>
-    <InformationalVersion>1.0.2</InformationalVersion>
+    <InformationalVersion>1.1.0</InformationalVersion>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <EventSourceSupport>false</EventSourceSupport>
     <WarningsAsErrors>NU1903;NU1904</WarningsAsErrors>

@@ -95,6 +95,7 @@ public partial class FlyoutWindow : Window
     private readonly Action _onOpenSettings;
     private readonly Action _onOpenApp;
     private readonly DispatcherTimer _timelineTimer;
+    private DispatcherTimer? _copyResetTimer;
 
     private bool _isPlaying;
     private bool _canSeek;
@@ -119,6 +120,13 @@ public partial class FlyoutWindow : Window
     private bool? _queuedAppMute;
     private bool _volWriteRunning;
     private string _currentAppName = "App";
+    private string _currentTitle = "";
+    private string _currentArtist = "";
+    private string _currentMetaText = "SMTC Ready";
+    private bool _showVolume = true;
+    private bool _showOutput = true;
+    private bool _compactMode;
+    private double _cornerRadius = 10.0;
     private double _dpiScaleX = 1.0;
     private double _dpiScaleY = 1.0;
 
@@ -181,9 +189,59 @@ public partial class FlyoutWindow : Window
                 HideFlyout();
                 e.Handled = true;
             }
+            else if (e.Key == Key.Space && _hasTrack)
+            {
+                _ = _onPlayPause();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Left && _hasTrack)
+            {
+                if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
+                    _ = _onPrev();
+                else if (_canSeek && _durSec > 1)
+                    _ = _onSeek(Math.Max(0, _posSec - 5.0));
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Right && _hasTrack)
+            {
+                if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
+                    _ = _onNext();
+                else if (_canSeek && _durSec > 1)
+                    _ = _onSeek(Math.Min(_durSec, _posSec + 5.0));
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Up && _showVolume && FlyoutVolumeRow.Visibility == Visibility.Visible && FlyoutVolumeSlider.IsEnabled)
+            {
+                AdjustAppVolumeBy(0.05f);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Down && _showVolume && FlyoutVolumeRow.Visibility == Visibility.Visible && FlyoutVolumeSlider.IsEnabled)
+            {
+                AdjustAppVolumeBy(-0.05f);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.M && _hasTrack)
+            {
+                OnMuteToggleClick(this, new RoutedEventArgs());
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Tab)
+            {
+                _onCycleSession();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.C && (Keyboard.Modifiers & ModifierKeys.Control) != 0 && _hasTrack)
+            {
+                CopyCurrentTrackToClipboard();
+                e.Handled = true;
+            }
         };
         Deactivated += (_, _) => HideFlyout();
-        Closed += (_, _) => _timelineTimer.Stop();
+        Closed += (_, _) =>
+        {
+            _timelineTimer.Stop();
+            _copyResetTimer?.Stop();
+        };
     }
 
     private void UpdateDpi()
@@ -197,34 +255,74 @@ public partial class FlyoutWindow : Window
         catch { }
     }
 
+    private string _lastOutputDevice = "Default Audio";
+
+    private static string NormalizeFlyoutTheme(string? raw) => raw switch
+    {
+        "acrylic" => "album-tint",
+        "solid" => "obsidian",
+        "auto" => "translucent",
+        "album-tint" or "clear-frost" or "obsidian" or "translucent" => raw,
+        _ => "translucent",
+    };
+
+    private static Color MixColor(Color a, Color b, double amount)
+    {
+        double t = Math.Clamp(amount, 0.0, 1.0);
+        return Color.FromRgb(
+            (byte)Math.Round(a.R + (b.R - a.R) * t),
+            (byte)Math.Round(a.G + (b.G - a.G) * t),
+            (byte)Math.Round(a.B + (b.B - a.B) * t));
+    }
+
     public void ApplyTheme(
         bool isLight,
         string flyoutTheme = "translucent",
         double flyoutOpacity = 0.48,
         string aesthetic = "windhawk-fluentglass",
         bool lowGpuFlat = false,
-        double fontScale = 1.0)
+        double fontScale = 1.0,
+        Color? accentColor = null,
+        Color? secondaryColor = null,
+        double cornerRadius = 10.0,
+        bool compact = false,
+        bool showVolume = true,
+        bool showOutput = true)
     {
         double clamped = Math.Clamp(flyoutOpacity, 0.15, 1.0);
         double fs = Math.Clamp(fontScale <= 0 ? 1.0 : fontScale, 0.85, 1.45);
-        string key = $"{isLight}|{flyoutTheme}|{clamped:F2}|{aesthetic}|{lowGpuFlat}|{fs:F2}";
+        double rad = Math.Clamp(cornerRadius <= 0 ? 10.0 : cornerRadius, 6.0, 20.0);
+        string theme = NormalizeFlyoutTheme(flyoutTheme);
+        Color accent = accentColor ?? Color.FromRgb(59, 130, 246);
+        Color secondary = secondaryColor ?? Color.FromRgb(56, 189, 248);
+        string tintKey = theme == "album-tint"
+            ? $"{accent.R},{accent.G},{accent.B}|{secondary.R},{secondary.G},{secondary.B}"
+            : "-";
+        string key = $"{isLight}|{theme}|{clamped:F2}|{aesthetic}|{lowGpuFlat}|{fs:F2}|{tintKey}|{rad:F0}|{compact}|{showVolume}|{showOutput}";
         if (string.Equals(key, _lastThemeKey, StringComparison.Ordinal))
             return;
         _lastThemeKey = key;
         _isLightTheme = isLight;
         _fontScale = fs;
+        _cornerRadius = rad;
+        _compactMode = compact;
+        _showVolume = showVolume;
+        _showOutput = showOutput;
 
-        double artSize = Math.Round(52.0 * fs);
-        double sideBtn = Math.Round(40.0 * fs);
-        double playBtn = Math.Round(42.0 * fs);
-        double topBtn = Math.Round(30.0 * fs);
-        double muteBtn = Math.Round(28.0 * fs);
-        double pad = Math.Round(14.0 * fs);
+        double artSize = Math.Round((compact ? 42.0 : 52.0) * fs);
+        double sideBtn = Math.Round((compact ? 34.0 : 40.0) * fs);
+        double playBtn = Math.Round((compact ? 36.0 : 42.0) * fs);
+        double topBtn = Math.Round((compact ? 26.0 : 30.0) * fs);
+        double muteBtn = Math.Round((compact ? 24.0 : 28.0) * fs);
+        double pad = Math.Round((compact ? 10.0 : 14.0) * fs);
 
-        FlyoutCard.Width = Math.Round(320.0 * fs);
+        FlyoutCard.Width = Math.Round((compact ? 292.0 : 320.0) * fs);
         FlyoutCard.Padding = new Thickness(pad);
-        FlyoutCard.CornerRadius = new CornerRadius(Math.Round(8.0 * fs));
-        double artRadius = Math.Round(9.0 * fs);
+        FlyoutCard.CornerRadius = new CornerRadius(Math.Round(_cornerRadius));
+        FlyoutOutputBtn.Visibility = _showOutput ? Visibility.Visible : Visibility.Collapsed;
+        if (!_showVolume)
+            FlyoutVolumeRow.Visibility = Visibility.Collapsed;
+        double artRadius = Math.Round((compact ? 7.0 : 9.0) * fs);
         FlyoutArtBorder.Width = artSize;
         FlyoutArtBorder.Height = artSize;
         FlyoutArtBorder.CornerRadius = new CornerRadius(artRadius);
@@ -282,69 +380,106 @@ public partial class FlyoutWindow : Window
         Color baseDark = Color.FromRgb(18, 19, 22);
         Color baseLight = Color.FromRgb(250, 250, 252);
         bool fullSolid = clamped >= 0.995;
-        bool wantBlur = !lowGpuFlat && flyoutTheme != "solid" && !fullSolid;
+        bool wantBlur = !lowGpuFlat && theme != "obsidian" && !fullSolid;
 
-        if (fullSolid)
+        Color tintBase;
+        if (theme == "obsidian")
         {
+            wantBlur = false;
             alpha = 255;
-            if (flyoutTheme == "obsidian" || (flyoutTheme == "auto" && aesthetic == "obsidian-glass"))
-                baseDark = Color.FromRgb(10, 10, 13);
-            wantBlur = false;
+            tintBase = isLight ? Color.FromRgb(255, 255, 255) : Color.FromRgb(6, 6, 8);
         }
-        else if (lowGpuFlat || flyoutTheme == "solid")
+        else if (theme == "clear-frost")
         {
-            alpha = flyoutTheme == "solid" ? (byte)248 : (byte)Math.Round(Math.Clamp(Math.Max(0.40, clamped), 0.15, 1.0) * 255);
-            wantBlur = false;
+            tintBase = isLight ? Color.FromRgb(236, 243, 252) : Color.FromRgb(22, 26, 36);
+            alpha = fullSolid
+                ? (byte)255
+                : (byte)Math.Round(Math.Clamp(clamped * (isLight ? 0.24 : 0.22), 0.08, 0.46) * 255);
         }
-        else if (flyoutTheme == "clear-frost")
+        else if (theme == "album-tint")
         {
-            alpha = (byte)Math.Round(Math.Clamp(clamped * 0.62, 0.12, 0.78) * 255);
-        }
-        else if (flyoutTheme == "obsidian")
-        {
-            baseDark = Color.FromRgb(10, 10, 13);
-            alpha = (byte)Math.Round(Math.Clamp(Math.Max(clamped, 0.38), 0.15, 1.0) * 255);
-        }
-        else if (flyoutTheme == "acrylic")
-        {
-            alpha = (byte)Math.Round(clamped * 255);
-        }
-        else if (flyoutTheme == "auto")
-        {
-            if (aesthetic == "obsidian-glass")
-            {
-                baseDark = Color.FromRgb(10, 10, 13);
-                alpha = (byte)Math.Round(Math.Max(clamped, 0.45) * 255);
-            }
-            else if (aesthetic == "borderless")
-            {
-                alpha = (byte)Math.Round(Math.Clamp(clamped * 0.64, 0.16, 0.80) * 255);
-            }
-            else
-            {
-                alpha = (byte)Math.Round(clamped * 255);
-            }
+            Color targetBase = isLight ? Color.FromRgb(248, 249, 252) : Color.FromRgb(14, 15, 20);
+            tintBase = MixColor(targetBase, accent, isLight ? 0.24 : 0.36);
+            alpha = fullSolid
+                ? (byte)255
+                : (byte)Math.Round(Math.Clamp(Math.Max(clamped, 0.42), 0.28, 0.94) * 255);
         }
         else
         {
-            // Default: pure neutral translucent glass (no blue tint)
-            alpha = (byte)Math.Round(clamped * 255);
+            // Default: Neutral Glass (balanced smoked Windows 11 glass)
+            tintBase = isLight ? baseLight : baseDark;
+            alpha = fullSolid ? (byte)255 : (byte)Math.Round(clamped * 255);
         }
 
-        var tintBase = isLight ? baseLight : baseDark;
         _blurRequested = wantBlur;
         _blurTintColor = Color.FromArgb(alpha, tintBase.R, tintBase.G, tintBase.B);
         bool blurApplied = ApplyWindowBackdrop(wantBlur, _blurTintColor);
 
-        // When DWM AcrylicBlurBehind handles tint+opacity via GradientColor, keep Card surface near-transparent for hit-testing so tints never double
-        var cardBg = blurApplied
-            ? Color.FromArgb(4, tintBase.R, tintBase.G, tintBase.B)
-            : Color.FromArgb(Math.Max(alpha, (byte)210), tintBase.R, tintBase.G, tintBase.B);
-        var borderColor = isLight
-            ? Color.FromArgb(46, 15, 23, 42)
-            : Color.FromArgb(wantBlur ? (byte)64 : (byte)48, 255, 255, 255);
+        Brush cardBgBrush;
+        Color borderColor;
+        if (theme == "album-tint")
+        {
+            Color endBase = isLight ? Color.FromRgb(248, 249, 252) : Color.FromRgb(12, 13, 18);
+            Color topTint = MixColor(endBase, accent, isLight ? 0.34 : 0.56);
+            Color midTint = MixColor(endBase, secondary, isLight ? 0.22 : 0.36);
+            byte topA = blurApplied ? (byte)Math.Round(Math.Clamp(clamped * 0.68, 0.34, 0.62) * 255) : (byte)242;
+            byte midA = blurApplied ? (byte)Math.Round(Math.Clamp(clamped * 0.38, 0.18, 0.38) * 255) : (byte)244;
+            byte endA = blurApplied ? (byte)Math.Round(Math.Clamp(clamped * 0.24, 0.10, 0.26) * 255) : (byte)248;
+            var grad = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1),
+            };
+            grad.GradientStops.Add(new GradientStop(Color.FromArgb(topA, topTint.R, topTint.G, topTint.B), 0.0));
+            grad.GradientStops.Add(new GradientStop(Color.FromArgb(midA, midTint.R, midTint.G, midTint.B), 0.52));
+            grad.GradientStops.Add(new GradientStop(Color.FromArgb(endA, endBase.R, endBase.G, endBase.B), 1.0));
+            grad.Freeze();
+            cardBgBrush = grad;
+            borderColor = Color.FromArgb(isLight ? (byte)108 : (byte)128, accent.R, accent.G, accent.B);
+        }
+        else if (theme == "obsidian")
+        {
+            cardBgBrush = FrozenBrush(tintBase);
+            borderColor = isLight
+                ? Color.FromArgb(46, 15, 23, 42)
+                : Color.FromArgb(42, 255, 255, 255);
+        }
+        else if (theme == "clear-frost")
+        {
+            var frostGrad = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1),
+            };
+            if (blurApplied)
+            {
+                frostGrad.GradientStops.Add(new GradientStop(Color.FromArgb(isLight ? (byte)76 : (byte)46, 255, 255, 255), 0.0));
+                frostGrad.GradientStops.Add(new GradientStop(Color.FromArgb(isLight ? (byte)18 : (byte)16, tintBase.R, tintBase.G, tintBase.B), 1.0));
+            }
+            else
+            {
+                frostGrad.GradientStops.Add(new GradientStop(Color.FromArgb(isLight ? (byte)196 : (byte)172, 255, 255, 255), 0.0));
+                frostGrad.GradientStops.Add(new GradientStop(Color.FromArgb(Math.Max(alpha, (byte)155), tintBase.R, tintBase.G, tintBase.B), 1.0));
+            }
+            frostGrad.Freeze();
+            cardBgBrush = frostGrad;
+            borderColor = isLight
+                ? Color.FromArgb(232, 255, 255, 255)
+                : Color.FromArgb(116, 255, 255, 255);
+        }
+        else
+        {
+            // When DWM AcrylicBlurBehind handles tint+opacity via GradientColor, keep Card surface near-transparent for hit-testing so tints never double
+            var cardBg = blurApplied
+                ? Color.FromArgb(4, tintBase.R, tintBase.G, tintBase.B)
+                : Color.FromArgb(Math.Max(alpha, (byte)216), tintBase.R, tintBase.G, tintBase.B);
+            cardBgBrush = FrozenBrush(cardBg);
+            borderColor = isLight
+                ? Color.FromArgb(46, 15, 23, 42)
+                : Color.FromArgb(wantBlur ? (byte)64 : (byte)48, 255, 255, 255);
+        }
 
-        FlyoutCard.Background = FrozenBrush(cardBg);
+        FlyoutCard.Background = cardBgBrush;
         FlyoutCard.BorderBrush = FrozenBrush(borderColor);
         var titleBrush = FrozenBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(248, 250, 252));
         var artistBrush = FrozenBrush(isLight ? Color.FromRgb(51, 65, 85) : Color.FromRgb(212, 216, 222));
@@ -433,7 +568,7 @@ public partial class FlyoutWindow : Window
             FlyoutTitle.Text = filterMode == "music-only" ? "Music Only (Idle)" : "No Active Media";
             FlyoutArtist.Text = "Waiting for Spotify or media";
             FlyoutMeta.Text = "SMTC Ready";
-            FlyoutOutputText.Text = "Default Audio";
+            FlyoutOutputText.Text = _lastOutputDevice;
             FlyoutPlayBtn.Content = "\uE768";
             _hasTrack = false;
             FlyoutPlayBtn.IsEnabled = false;
@@ -458,6 +593,8 @@ public partial class FlyoutWindow : Window
         _isPlaying = track.IsPlaying;
         _canSeek = track.CanSeek;
         _currentAppName = track.AppName;
+        _currentTitle = track.Title ?? "";
+        _currentArtist = track.Artist ?? "";
         var (livePos, liveDur, livePlaying) = _onQueryTimeline();
         _posSec = liveDur > 0 ? livePos : track.PositionSec;
         _durSec = liveDur > 0 ? liveDur : track.DurationSec;
@@ -467,10 +604,13 @@ public partial class FlyoutWindow : Window
         FlyoutOpenHintIcon.Visibility = Visibility.Visible;
         FlyoutTitle.Text = track.Title;
         FlyoutArtist.Text = track.Artist;
-        FlyoutMeta.Text = string.IsNullOrWhiteSpace(track.Album) || string.Equals(track.Album, track.AppName, StringComparison.OrdinalIgnoreCase)
+        _currentMetaText = string.IsNullOrWhiteSpace(track.Album) || string.Equals(track.Album, track.AppName, StringComparison.OrdinalIgnoreCase)
             ? track.AppName
             : $"{track.AppName} · {track.Album}";
-        FlyoutOutputText.Text = string.IsNullOrWhiteSpace(track.OutputDeviceName) ? "Default Audio" : track.OutputDeviceName;
+        FlyoutMeta.Text = _currentMetaText;
+        _lastOutputDevice = string.IsNullOrWhiteSpace(track.OutputDeviceName) ? _lastOutputDevice : track.OutputDeviceName;
+        FlyoutOutputText.Text = _lastOutputDevice;
+        FlyoutOutputBtn.Visibility = _showOutput ? Visibility.Visible : Visibility.Collapsed;
         FlyoutPlayBtn.Content = _isPlaying ? "\uE769" : "\uE768";
         FlyoutPlayBtn.IsEnabled = track.CanPlayPause;
         FlyoutPrevBtn.IsEnabled = track.CanGoPrevious;
@@ -502,6 +642,13 @@ public partial class FlyoutWindow : Window
         RefreshAppVolumeAsync();
     }
 
+    public void UpdateOutputDevice(string deviceName)
+    {
+        if (string.IsNullOrWhiteSpace(deviceName)) return;
+        _lastOutputDevice = deviceName.Trim();
+        FlyoutOutputText.Text = _lastOutputDevice;
+    }
+
     public void RefreshAppVolume()
     {
         RefreshAppVolumeAsync();
@@ -509,6 +656,11 @@ public partial class FlyoutWindow : Window
 
     private void RefreshAppVolumeAsync()
     {
+        if (!_showVolume)
+        {
+            FlyoutVolumeRow.Visibility = Visibility.Collapsed;
+            return;
+        }
         if (System.Threading.Interlocked.CompareExchange(ref _volRefreshPending, 1, 0) != 0)
         {
             System.Threading.Interlocked.Exchange(ref _volRefreshQueued, 1);
@@ -527,16 +679,16 @@ public partial class FlyoutWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 bool rerun = System.Threading.Interlocked.Exchange(ref _volRefreshQueued, 0) == 1;
-                if (!res.Available)
+                if (!res.Available || !_showVolume)
                 {
-                    if (!rerun)
+                    if (!rerun || !_showVolume)
                         FlyoutVolumeRow.Visibility = Visibility.Collapsed;
                 }
                 else if (!FlyoutVolumeSlider.IsMouseCaptureWithin)
                 {
                     ApplyAppVolumeUi(_currentAppName.Length > 0 ? _currentAppName : targetApp, res.Volume, res.Muted);
                 }
-                if (rerun)
+                if (rerun && _showVolume)
                     RefreshAppVolumeAsync();
             });
         });
@@ -544,6 +696,11 @@ public partial class FlyoutWindow : Window
 
     private void ApplyAppVolumeUi(string appName, float vol, bool muted)
     {
+        if (!_showVolume)
+        {
+            FlyoutVolumeRow.Visibility = Visibility.Collapsed;
+            return;
+        }
         _updatingVolumeUi = true;
         try
         {
@@ -630,6 +787,48 @@ public partial class FlyoutWindow : Window
                     ApplyAppVolumeUi(_currentAppName, res.Volume, res.Muted));
             }
         });
+    }
+
+    private void AdjustAppVolumeBy(float delta)
+    {
+        if (!_showVolume || FlyoutVolumeRow.Visibility != Visibility.Visible || !FlyoutVolumeSlider.IsEnabled)
+            return;
+        double nextPct = Math.Round(Math.Clamp(FlyoutVolumeSlider.Value + delta * 100.0, 0.0, 100.0));
+        FlyoutVolumeSlider.Value = nextPct;
+    }
+
+    private void OnVolumeRowMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!_showVolume || FlyoutVolumeRow.Visibility != Visibility.Visible || !FlyoutVolumeSlider.IsEnabled)
+            return;
+        float step = e.Delta > 0 ? 0.04f : -0.04f;
+        AdjustAppVolumeBy(step);
+        e.Handled = true;
+    }
+
+    private void CopyCurrentTrackToClipboard()
+    {
+        if (!_hasTrack || string.IsNullOrWhiteSpace(_currentTitle)) return;
+        try
+        {
+            string formatted = string.IsNullOrWhiteSpace(_currentArtist)
+                ? _currentTitle
+                : $"{_currentTitle} — {_currentArtist}";
+            Clipboard.SetText(formatted);
+            FlyoutMeta.Text = "Copied to clipboard!";
+            if (_copyResetTimer is null)
+            {
+                _copyResetTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
+                _copyResetTimer.Tick += (_, _) =>
+                {
+                    _copyResetTimer.Stop();
+                    if (_hasTrack) FlyoutMeta.Text = _currentMetaText;
+                };
+            }
+            _copyResetTimer.Stop();
+            _copyResetTimer.Start();
+        }
+        catch { }
     }
 
     public void ShowNearWidget(double widgetLeft, double widgetTop, double widgetWidth, IntPtr trayHwnd)
@@ -729,6 +928,11 @@ public partial class FlyoutWindow : Window
     public void HideFlyout()
     {
         _timelineTimer.Stop();
+        if (_copyResetTimer is not null && _copyResetTimer.IsEnabled)
+        {
+            _copyResetTimer.Stop();
+            if (_hasTrack) FlyoutMeta.Text = _currentMetaText;
+        }
         if (IsVisible)
         {
             LastClosedTicks = Environment.TickCount64;

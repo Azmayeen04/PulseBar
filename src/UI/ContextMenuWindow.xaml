@@ -86,6 +86,27 @@
         </Grid>
       </Border>
 
+      <Grid x:Name="MenuTransportRow" Margin="1,0,1,4">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Button x:Name="MenuPrevBtn" Grid.Column="0" Style="{StaticResource MenuItemBtn}" Height="28" Padding="0" HorizontalContentAlignment="Center" Click="OnPrevClick" AutomationProperties.Name="Previous track">
+          <TextBlock Text="&#xE892;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Button>
+        <Button x:Name="MenuPlayBtn" Grid.Column="1" Style="{StaticResource MenuItemBtn}" Height="28" Padding="0" HorizontalContentAlignment="Center" Click="OnPlayPauseClick" AutomationProperties.Name="Play or pause">
+          <TextBlock x:Name="MenuPlayIcon" Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Button>
+        <Button x:Name="MenuNextBtn" Grid.Column="2" Style="{StaticResource MenuItemBtn}" Height="28" Padding="0" HorizontalContentAlignment="Center" Click="OnNextClick" AutomationProperties.Name="Next track">
+          <TextBlock Text="&#xE893;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Button>
+        <Button x:Name="MenuMuteBtn" Grid.Column="3" Style="{StaticResource MenuItemBtn}" Height="28" Padding="0" HorizontalContentAlignment="Center" Click="OnMuteClick" AutomationProperties.Name="Mute or unmute active app">
+          <TextBlock Text="&#xE74F;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Button>
+      </Grid>
+
       <Button x:Name="MenuToggleVisBtn" Style="{StaticResource MenuItemBtn}" Click="OnToggleVisClick">
         <Grid>
           <Grid.ColumnDefinitions>
@@ -109,6 +130,32 @@
       </Button>
 
       <Border x:Name="MenuSep1" Height="1" Margin="8,4" Background="#1FFFFFFF" />
+
+      <Button x:Name="MenuPresetBtn" Style="{StaticResource MenuItemBtn}" Click="OnPresetClick">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="20" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="MenuPresetIcon" Grid.Column="0" Text="&#xE790;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" />
+          <TextBlock x:Name="MenuPresetLabel" Grid.Column="1" Text="Next Preset" FontSize="12" VerticalAlignment="Center" Margin="6,0,6,0" />
+          <Border x:Name="MenuPresetBadge" Grid.Column="2" CornerRadius="4" Padding="6,2" Background="{DynamicResource MenuBadgeBg}" VerticalAlignment="Center" MaxWidth="98">
+            <TextBlock x:Name="MenuPresetBadgeText" Text="Fluent" FontSize="10" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+          </Border>
+        </Grid>
+      </Button>
+
+      <Button x:Name="MenuCopyTrackBtn" Style="{StaticResource MenuItemBtn}" Click="OnCopyTrackClick">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="20" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="MenuCopyTrackIcon" Grid.Column="0" Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" />
+          <TextBlock x:Name="MenuCopyTrackLabel" Grid.Column="1" Text="Copy Now Playing" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0" />
+        </Grid>
+      </Button>
 
       <Button x:Name="MenuFilterBtn" Style="{StaticResource MenuItemBtn}" Click="OnFilterClick">
         <Grid>

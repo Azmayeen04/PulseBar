@@ -320,7 +320,14 @@
             <ComboBox x:Name="FlyoutThemeBox" DisplayMemberPath="Label" SelectedValuePath="Id" SelectionChanged="OnControlChanged" />
 
             <TextBlock x:Name="FlyoutOpacityLabel" Text="Card Opacity: 48%" />
-            <Slider x:Name="FlyoutOpacitySlider" Minimum="15" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnControlChanged" Margin="0,2,0,4" />
+            <Slider x:Name="FlyoutOpacitySlider" Minimum="15" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnControlChanged" Margin="0,2,0,8" />
+
+            <TextBlock x:Name="FlyoutCornerRadiusLabel" Text="Card Corner Radius: 10 px" />
+            <Slider x:Name="FlyoutCornerRadiusSlider" Minimum="6" Maximum="20" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnControlChanged" Margin="0,2,0,8" />
+
+            <CheckBox x:Name="FlyoutCompactCheck" Content="Compact card layout" Checked="OnControlChanged" Unchecked="OnControlChanged" />
+            <CheckBox x:Name="ShowFlyoutVolumeCheck" Content="Show app volume slider in card" Checked="OnControlChanged" Unchecked="OnControlChanged" />
+            <CheckBox x:Name="ShowFlyoutOutputCheck" Content="Show output device in card" Checked="OnControlChanged" Unchecked="OnControlChanged" />
 
             <Border Height="1" Background="{DynamicResource ControlBorder}" Margin="0,10,0,10" />
             <TextBlock Text="POSITION &amp; TASKBAR" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6" />
@@ -427,11 +434,16 @@
             <TextBlock Text="Right-Click on Widget" FontWeight="SemiBold" />
             <ComboBox x:Name="RightClickActionBox" DisplayMemberPath="Label" SelectedValuePath="Id" SelectionChanged="OnControlChanged" />
 
+            <TextBlock Text="Double-Click on Widget" FontWeight="SemiBold" />
+            <ComboBox x:Name="DoubleClickActionBox" DisplayMemberPath="Label" SelectedValuePath="Id" SelectionChanged="OnControlChanged" />
+
             <Border Height="1" Background="{DynamicResource ControlBorder}" Margin="0,8,0,10" />
             <TextBlock Text="STARTUP &amp; SYSTEM TRAY" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4" />
             <CheckBox x:Name="AutoStartCheck" Content="Start with Windows" Checked="OnAutoStartChanged" Unchecked="OnAutoStartChanged" />
 
             <TextBlock Text="Tray &amp; Right-Click Menu" FontWeight="SemiBold" Margin="0,14,0,2" />
+            <CheckBox x:Name="TrayPresetCheck" Content="Next visualizer preset cycler" Checked="OnControlChanged" Unchecked="OnControlChanged" />
+            <CheckBox x:Name="TrayCopyTrackCheck" Content="Copy now playing" Checked="OnControlChanged" Unchecked="OnControlChanged" />
             <CheckBox x:Name="TrayFilterCheck" Content="Media Filter toggle" Checked="OnControlChanged" Unchecked="OnControlChanged" />
             <CheckBox x:Name="TrayDockCheck" Content="Dock Position cycler" Checked="OnControlChanged" Unchecked="OnControlChanged" />
             <CheckBox x:Name="TrayHostModeCheck" Content="Taskbar Host mode (Attached / Overlay)" Checked="OnControlChanged" Unchecked="OnControlChanged" />
@@ -472,6 +484,10 @@
               <Button x:Name="HkToggleWidgetClear" Grid.Column="2" Tag="toggleWidget" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
             </Grid>
             <TextBlock x:Name="HotkeyConflictText" FontSize="10.5" Foreground="#F59E0B" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
+
+            <Border Height="1" Background="{DynamicResource ControlBorder}" Margin="0,12,0,10" />
+            <TextBlock Text="FLYOUT &amp; MOUSE SHORTCUTS" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6" />
+            <TextBlock FontSize="10.5" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" LineHeight="17" Text="Shift + Drag: move widget anywhere (Ctrl + Shift: lock horizontal)&#x0a;Flyout open: Space play/pause · ←/→ seek ±5s · Ctrl+←/→ track&#x0a;Flyout open: ↑/↓ or wheel on volume · M mute · Tab switch · Ctrl+C copy" />
           </StackPanel>
         </ScrollViewer>
       </TabItem>
@@ -534,9 +550,11 @@
 
     <Grid Grid.Row="1" Margin="0,8,0,0">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-        <Button Content="Open Data Folder" FontSize="11" Click="OnOpenDataFolderClick" />
-        <Button x:Name="CopyDiagButton" Content="Copy Diagnostics" FontSize="11" Margin="6,0,0,0" Click="OnCopyDiagnosticsClick" />
-        <TextBlock Text="v1.0.2" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="10,0,0,0" />
+        <Button Content="Data" FontSize="11" Click="OnOpenDataFolderClick" />
+        <Button Content="Export" FontSize="11" Margin="5,0,0,0" Click="OnExportSettingsClick" />
+        <Button Content="Import" FontSize="11" Margin="5,0,0,0" Click="OnImportSettingsClick" />
+        <Button x:Name="CopyDiagButton" Content="Diagnostics" FontSize="11" Margin="5,0,0,0" Click="OnCopyDiagnosticsClick" />
+        <TextBlock Text="v1.1.0" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0" />
       </StackPanel>
       <Button HorizontalAlignment="Right" Content="Reset Defaults" FontSize="11" Click="OnResetDefaultsClick" />
     </Grid>

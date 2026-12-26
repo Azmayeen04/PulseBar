@@ -86,6 +86,9 @@ public sealed class MediaAudioEngine : IDisposable
     private int _thumbRetryCount;
     private int _refreshQueued;
     private int _deviceRefreshRunning;
+    private int _deviceRefreshQueued;
+    private int _deviceVerifySeq;
+    private string? _pendingDeviceId;
     private volatile bool _isExternallySleeping;
     private volatile float _latestBassEnergy;
     private volatile string _cachedOutputDevice = "Default Audio";
@@ -146,6 +149,8 @@ public sealed class MediaAudioEngine : IDisposable
     }
 
     public event Action<MediaTrackInfo?>? ActiveTrackChanged;
+    public event Action<string>? OutputDeviceChanged;
+    public int ActiveSessionCount => _lastSummaries.Count;
     public bool IsSilent => Environment.TickCount64 - Interlocked.Read(ref _lastAudibleTicks) > 1500;
     public float LatestBassEnergy => _latestBassEnergy;
 
@@ -156,14 +161,14 @@ public sealed class MediaAudioEngine : IDisposable
         public void OnDeviceStateChanged(string deviceId, DeviceState newState)
         {
             if (newState == DeviceState.Active || newState == DeviceState.Unplugged || newState == DeviceState.Disabled)
-                _owner.OnAudioEndpointChanged();
+                _owner.OnAudioEndpointChanged(newState == DeviceState.Active ? deviceId : null);
         }
         public void OnDeviceAdded(string pwstrDeviceId) { }
-        public void OnDeviceRemoved(string deviceId) => _owner.OnAudioEndpointChanged();
+        public void OnDeviceRemoved(string deviceId) => _owner.OnAudioEndpointChanged(null);
         public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
         {
             if (flow == DataFlow.Render && (role == Role.Multimedia || role == Role.Console))
-                _owner.OnAudioEndpointChanged();
+                _owner.OnAudioEndpointChanged(defaultDeviceId);
         }
         public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key) { }
     }
@@ -190,7 +195,7 @@ public sealed class MediaAudioEngine : IDisposable
             _deviceEnumerator = new MMDeviceEnumerator();
             _endpointCallback = new AudioEndpointCallback(this);
             _deviceEnumerator.RegisterEndpointNotificationCallback(_endpointCallback);
-            RefreshOutputDeviceName(_deviceEnumerator);
+            RefreshOutputDeviceName(null, scheduleVerify: false);
         }
         catch (Exception ex)
         {
@@ -200,9 +205,9 @@ public sealed class MediaAudioEngine : IDisposable
         RecreateLoopbackCapture("Initialize");
     }
 
-    private void OnAudioEndpointChanged()
+    private void OnAudioEndpointChanged(string? preferredDeviceId = null)
     {
-        RefreshOutputDeviceName(_deviceEnumerator);
+        RefreshOutputDeviceName(preferredDeviceId, scheduleVerify: true);
         _ = RefreshAllSessionsAsync();
         ScheduleCaptureRecovery("EndpointChanged", 350);
     }
@@ -294,7 +299,7 @@ public sealed class MediaAudioEngine : IDisposable
     public void HandlePowerResume()
     {
         _isExternallySleeping = false;
-        RefreshOutputDeviceName(_deviceEnumerator);
+        RefreshOutputDeviceName(null, scheduleVerify: true);
         _thumbnailDirty = true;
         ScheduleCaptureRecovery("PowerResume", 500);
         _ = RefreshAllSessionsAsync();
@@ -778,43 +783,129 @@ public sealed class MediaAudioEngine : IDisposable
         catch (Exception ex) { AppLog.Write($"Seek error: {ex.Message}"); }
     }
 
-    private void RefreshOutputDeviceName(MMDeviceEnumerator? existing = null)
+    public void RequestOutputDeviceRefresh() => RefreshOutputDeviceName(null, scheduleVerify: false);
+
+    private void RefreshOutputDeviceName(string? preferredDeviceId = null, bool scheduleVerify = false)
     {
         if (_disposed) return;
+
+        if (!string.IsNullOrWhiteSpace(preferredDeviceId))
+            Interlocked.Exchange(ref _pendingDeviceId, preferredDeviceId);
+
         if (Interlocked.CompareExchange(ref _deviceRefreshRunning, 1, 0) != 0)
+        {
+            Interlocked.Exchange(ref _deviceRefreshQueued, 1);
             return;
+        }
 
         _ = Task.Run(() =>
         {
             try
             {
-                using var localEnum = new MMDeviceEnumerator();
-                using var device = localEnum.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                string friendly = device.FriendlyName ?? "Default Audio";
-                int paren = friendly.IndexOf(" (");
-                if (paren > 0 && friendly.Length > 26)
+                do
                 {
-                    string shortName = friendly[..paren].Trim();
-                    if (shortName.Length >= 3) friendly = shortName;
+                    Interlocked.Exchange(ref _deviceRefreshQueued, 0);
+                    string? hintId = Interlocked.Exchange(ref _pendingDeviceId, null);
+                    string? resolved = null;
+
+                    try
+                    {
+                        using var localEnum = new MMDeviceEnumerator();
+                        if (!string.IsNullOrWhiteSpace(hintId))
+                        {
+                            try
+                            {
+                                using var hinted = localEnum.GetDevice(hintId);
+                                if (hinted.State == DeviceState.Active && hinted.DataFlow == DataFlow.Render && !string.IsNullOrWhiteSpace(hinted.FriendlyName))
+                                    resolved = hinted.FriendlyName.Trim();
+                            }
+                            catch (Exception ex)
+                            {
+                                AppLog.Write($"Output device hint lookup failed: {ex.Message}");
+                            }
+                        }
+
+                        if (string.IsNullOrWhiteSpace(resolved))
+                        {
+                            try
+                            {
+                                using var mm = localEnum.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                                if (!string.IsNullOrWhiteSpace(mm.FriendlyName))
+                                    resolved = mm.FriendlyName.Trim();
+                            }
+                            catch (Exception ex)
+                            {
+                                AppLog.Write($"Multimedia endpoint lookup failed: {ex.Message}");
+                            }
+                        }
+
+                        if (string.IsNullOrWhiteSpace(resolved))
+                        {
+                            try
+                            {
+                                using var console = localEnum.GetDefaultAudioEndpoint(DataFlow.Render, Role.Console);
+                                if (!string.IsNullOrWhiteSpace(console.FriendlyName))
+                                    resolved = console.FriendlyName.Trim();
+                            }
+                            catch (Exception ex)
+                            {
+                                AppLog.Write($"Console endpoint lookup failed: {ex.Message}");
+                            }
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(resolved))
+                        {
+                            string prev = _cachedOutputDevice;
+                            _cachedOutputDevice = resolved;
+                            Interlocked.Exchange(ref _lastDeviceCheckTicks, Environment.TickCount64);
+                            if (!string.Equals(prev, resolved, StringComparison.Ordinal))
+                            {
+                                AppLog.Write($"Output device -> {resolved}");
+                                OutputDeviceChanged?.Invoke(resolved);
+                            }
+                        }
+                        else if (Interlocked.Read(ref _lastDeviceCheckTicks) == 0)
+                        {
+                            _cachedOutputDevice = "Default Audio";
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Write($"Output device refresh error: {ex.Message}");
+                        if (Interlocked.Read(ref _lastDeviceCheckTicks) == 0)
+                            _cachedOutputDevice = "Default Audio";
+                    }
                 }
-                _cachedOutputDevice = friendly;
-                Interlocked.Exchange(ref _lastDeviceCheckTicks, Environment.TickCount64);
-            }
-            catch
-            {
-                _cachedOutputDevice = "Default Audio";
+                while (!_disposed && Interlocked.Exchange(ref _deviceRefreshQueued, 0) == 1);
             }
             finally
             {
                 Interlocked.Exchange(ref _deviceRefreshRunning, 0);
+                if (!_disposed && Interlocked.Exchange(ref _deviceRefreshQueued, 0) == 1)
+                    RefreshOutputDeviceName(null, scheduleVerify: false);
             }
         });
+
+        if (scheduleVerify)
+        {
+            int seq = Interlocked.Increment(ref _deviceVerifySeq);
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(450).ConfigureAwait(false);
+                    if (!_disposed && seq == Volatile.Read(ref _deviceVerifySeq))
+                        RefreshOutputDeviceName(null, scheduleVerify: false);
+                }
+                catch { }
+            });
+        }
     }
 
     public string GetDefaultOutputDeviceName()
     {
         if (Interlocked.Read(ref _lastDeviceCheckTicks) == 0)
-            RefreshOutputDeviceName(_deviceEnumerator);
+            RefreshOutputDeviceName(null, scheduleVerify: false);
         return _cachedOutputDevice;
     }
 

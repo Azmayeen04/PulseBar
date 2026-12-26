@@ -77,6 +77,12 @@ public partial class ContextMenuWindow : Window
     private readonly Action _onResetPosition;
     private readonly Action _onQuit;
     private readonly Action _onAfterShow;
+    private readonly Action _onPrev;
+    private readonly Action _onPlayPause;
+    private readonly Action _onNext;
+    private readonly Action _onToggleMute;
+    private readonly Action _onCyclePreset;
+    private readonly Action _onCopyTrack;
     private readonly DispatcherTimer _outsideClickTimer;
 
     private IntPtr _ownerTrayHwnd;
@@ -96,7 +102,13 @@ public partial class ContextMenuWindow : Window
         Action onToggleAutoStart,
         Action onResetPosition,
         Action onQuit,
-        Action onAfterShow)
+        Action onAfterShow,
+        Action onPrev,
+        Action onPlayPause,
+        Action onNext,
+        Action onToggleMute,
+        Action onCyclePreset,
+        Action onCopyTrack)
     {
         InitializeComponent();
         _onToggleVis = onToggleVis;
@@ -108,6 +120,12 @@ public partial class ContextMenuWindow : Window
         _onResetPosition = onResetPosition;
         _onQuit = onQuit;
         _onAfterShow = onAfterShow;
+        _onPrev = onPrev;
+        _onPlayPause = onPlayPause;
+        _onNext = onNext;
+        _onToggleMute = onToggleMute;
+        _onCyclePreset = onCyclePreset;
+        _onCopyTrack = onCopyTrack;
 
         _outsideClickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         _outsideClickTimer.Tick += OnOutsideClickCheck;
@@ -156,13 +174,20 @@ public partial class ContextMenuWindow : Window
 
         MenuHeaderTitle.Foreground = primaryBrush;
         MenuHeaderStatus.Foreground = mutedBrush;
+        MenuPrevBtn.Foreground = primaryBrush;
+        MenuPlayBtn.Foreground = primaryBrush;
+        MenuNextBtn.Foreground = primaryBrush;
+        MenuMuteBtn.Foreground = primaryBrush;
         MenuToggleVisBtn.Foreground = primaryBrush;
         MenuSettingsBtn.Foreground = primaryBrush;
+        MenuPresetBtn.Foreground = primaryBrush;
+        MenuCopyTrackBtn.Foreground = primaryBrush;
         MenuFilterBtn.Foreground = primaryBrush;
         MenuDockBtn.Foreground = primaryBrush;
         MenuHostModeBtn.Foreground = primaryBrush;
         MenuAutoStartBtn.Foreground = primaryBrush;
         MenuResetPosBtn.Foreground = primaryBrush;
+        MenuPresetBadgeText.Foreground = mutedBrush;
         MenuFilterBadgeText.Foreground = mutedBrush;
         MenuDockBadgeText.Foreground = mutedBrush;
         MenuHostModeBadgeText.Foreground = mutedBrush;
@@ -175,22 +200,33 @@ public partial class ContextMenuWindow : Window
         Resources["MenuQuitHoverBg"] = FrozenBrush(isLight ? Color.FromArgb(28, 239, 68, 68) : Color.FromArgb(42, 239, 68, 68));
     }
 
-    public void UpdateState(WidgetSettings settings, bool userHidden, bool isAutoStart, bool isEmbedded, MediaTrackInfo? track)
+    public void UpdateState(WidgetSettings settings, bool userHidden, bool isAutoStart, bool isEmbedded, MediaTrackInfo? track, string activePresetName = "")
     {
         MenuHeaderStatus.Text = track is null
             ? "Idle"
             : track.IsPlaying ? $"{track.AppName} · Playing" : $"{track.AppName} · Paused";
 
+        bool hasTrack = track is not null;
+        MenuPlayIcon.Text = track is { IsPlaying: true } ? "\uE769" : "\uE768";
+        MenuPrevBtn.IsEnabled = hasTrack && track!.CanGoPrevious;
+        MenuPlayBtn.IsEnabled = hasTrack && track!.CanPlayPause;
+        MenuNextBtn.IsEnabled = hasTrack && track!.CanGoNext;
+        MenuMuteBtn.IsEnabled = hasTrack;
+        MenuCopyTrackBtn.IsEnabled = hasTrack && !string.IsNullOrWhiteSpace(track!.Title);
+        MenuPresetBadgeText.Text = string.IsNullOrWhiteSpace(activePresetName) ? "Default" : activePresetName;
+
         MenuToggleVisLabel.Text = userHidden ? "Show Widget" : "Hide Widget";
         MenuToggleVisIcon.Text = userHidden ? "\uE890" : "\uED1A";
 
         var tm = settings.TrayMenu ?? new TrayMenuConfig();
+        MenuPresetBtn.Visibility = tm.ShowPreset ? Visibility.Visible : Visibility.Collapsed;
+        MenuCopyTrackBtn.Visibility = tm.ShowCopyTrack ? Visibility.Visible : Visibility.Collapsed;
         MenuFilterBtn.Visibility = tm.ShowFilter ? Visibility.Visible : Visibility.Collapsed;
         MenuDockBtn.Visibility = tm.ShowDock ? Visibility.Visible : Visibility.Collapsed;
         MenuHostModeBtn.Visibility = tm.ShowHostMode ? Visibility.Visible : Visibility.Collapsed;
         MenuAutoStartBtn.Visibility = tm.ShowAutoStart ? Visibility.Visible : Visibility.Collapsed;
         MenuResetPosBtn.Visibility = tm.ShowResetPosition ? Visibility.Visible : Visibility.Collapsed;
-        bool anyMiddle = tm.ShowFilter || tm.ShowDock || tm.ShowHostMode || tm.ShowAutoStart || tm.ShowResetPosition;
+        bool anyMiddle = tm.ShowPreset || tm.ShowCopyTrack || tm.ShowFilter || tm.ShowDock || tm.ShowHostMode || tm.ShowAutoStart || tm.ShowResetPosition;
         MenuSep1.Visibility = anyMiddle ? Visibility.Visible : Visibility.Collapsed;
 
         MenuFilterBadgeText.Text = settings.FilterMode == "music-only" ? "Music Only" : "All Media";
@@ -435,6 +471,12 @@ public partial class ContextMenuWindow : Window
         return b;
     }
 
+    private void OnPrevClick(object sender, RoutedEventArgs e) { HideMenu(); _onPrev(); }
+    private void OnPlayPauseClick(object sender, RoutedEventArgs e) { HideMenu(); _onPlayPause(); }
+    private void OnNextClick(object sender, RoutedEventArgs e) { HideMenu(); _onNext(); }
+    private void OnMuteClick(object sender, RoutedEventArgs e) { HideMenu(); _onToggleMute(); }
+    private void OnPresetClick(object sender, RoutedEventArgs e) { HideMenu(); _onCyclePreset(); }
+    private void OnCopyTrackClick(object sender, RoutedEventArgs e) { HideMenu(); _onCopyTrack(); }
     private void OnToggleVisClick(object sender, RoutedEventArgs e) { HideMenu(); _onToggleVis(); }
     private void OnSettingsClick(object sender, RoutedEventArgs e) { HideMenu(); _onOpenSettings(); }
     private void OnFilterClick(object sender, RoutedEventArgs e) { HideMenu(); _onToggleFilter(); }

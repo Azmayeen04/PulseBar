@@ -62,5 +62,53 @@
     "customPrimary": "#F59E0B",
     "customSecondary": "#FBBF24",
     "isBuiltIn": true
+  },
+  {
+    "id": "studio-bars",
+    "name": "Studio Bars",
+    "mode": "bars",
+    "barCount": 24,
+    "barWidth": 2,
+    "barGap": 1.5,
+    "cornerRadius": 1,
+    "sensitivity": 1.25,
+    "smoothing": 0.62,
+    "peakHold": true,
+    "colorMode": "album-gradient",
+    "customPrimary": "#22C55E",
+    "customSecondary": "#38BDF8",
+    "isBuiltIn": true
+  },
+  {
+    "id": "vinyl-horizon",
+    "name": "Vinyl Horizon",
+    "mode": "mirror-bars",
+    "barCount": 14,
+    "barWidth": 4,
+    "barGap": 2.5,
+    "cornerRadius": 3,
+    "sensitivity": 1.12,
+    "smoothing": 0.8,
+    "peakHold": false,
+    "colorMode": "monochrome",
+    "customPrimary": "#E2E8F0",
+    "customSecondary": "#94A3B8",
+    "isBuiltIn": true
+  },
+  {
+    "id": "neon-wave",
+    "name": "Neon Wave",
+    "mode": "waveform",
+    "barCount": 32,
+    "barWidth": 2,
+    "barGap": 1,
+    "cornerRadius": 2,
+    "sensitivity": 1.3,
+    "smoothing": 0.7,
+    "peakHold": false,
+    "colorMode": "custom",
+    "customPrimary": "#06B6D4",
+    "customSecondary": "#8B5CF6",
+    "isBuiltIn": true
   }
 ]

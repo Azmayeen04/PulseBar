@@ -252,7 +252,7 @@
         <Button x:Name="FlyoutNextBtn" Style="{StaticResource FlyoutFlatBtn}" Width="40" Height="40" Margin="4,0,0,0" Click="OnNextClick" AutomationProperties.Name="Next track" Content="&#xE893;" FontFamily="Segoe MDL2 Assets" FontSize="13.5" />
       </StackPanel>
 
-      <Grid x:Name="FlyoutVolumeRow" Margin="0,7,0,0" Visibility="Collapsed">
+      <Grid x:Name="FlyoutVolumeRow" Margin="0,7,0,0" Visibility="Collapsed" Background="Transparent" PreviewMouseWheel="OnVolumeRowMouseWheel">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="Auto" />

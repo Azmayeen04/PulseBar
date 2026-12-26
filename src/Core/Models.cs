@@ -71,6 +71,8 @@ public sealed record TrayMenuConfig
     [JsonPropertyName("showHostMode")] public bool ShowHostMode { get; init; } = false;
     [JsonPropertyName("showAutoStart")] public bool ShowAutoStart { get; init; } = false;
     [JsonPropertyName("showResetPosition")] public bool ShowResetPosition { get; init; } = false;
+    [JsonPropertyName("showPreset")] public bool ShowPreset { get; init; } = true;
+    [JsonPropertyName("showCopyTrack")] public bool ShowCopyTrack { get; init; } = true;
 }
 
 public sealed record HotkeyConfig
@@ -96,11 +98,16 @@ public sealed record WidgetSettings
     [JsonPropertyName("widgetOpacity")] public double WidgetOpacity { get; init; } = 0.70;
     [JsonPropertyName("flyoutTheme")] public string FlyoutTheme { get; init; } = "translucent";
     [JsonPropertyName("flyoutOpacity")] public double FlyoutOpacity { get; init; } = 0.48;
+    [JsonPropertyName("flyoutCornerRadius")] public double FlyoutCornerRadius { get; init; } = 10;
+    [JsonPropertyName("flyoutCompact")] public bool FlyoutCompact { get; init; } = false;
+    [JsonPropertyName("showFlyoutVolume")] public bool ShowFlyoutVolume { get; init; } = true;
+    [JsonPropertyName("showFlyoutOutput")] public bool ShowFlyoutOutput { get; init; } = true;
     [JsonPropertyName("fontScale")] public double FontScale { get; init; } = 1.0;
     [JsonPropertyName("widgetMaxWidth")] public double WidgetMaxWidth { get; init; } = 250;
     [JsonPropertyName("scrollLongTitles")] public bool ScrollLongTitles { get; init; } = true;
     [JsonPropertyName("scrollAction")] public string ScrollAction { get; init; } = "switch-session";
     [JsonPropertyName("rightClickAction")] public string RightClickAction { get; init; } = "menu";
+    [JsonPropertyName("doubleClickAction")] public string DoubleClickAction { get; init; } = "off";
     [JsonPropertyName("dockMode")] public string DockMode { get; init; } = "on-taskbar";
     [JsonPropertyName("dockSlot")] public string DockSlot { get; init; } = "auto";
     [JsonPropertyName("targetMonitor")] public string TargetMonitor { get; init; } = "primary";
