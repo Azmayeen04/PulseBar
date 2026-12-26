@@ -316,7 +316,7 @@ public partial class FlyoutWindow : Window
                 baseDark = Color.FromRgb(10, 10, 13);
                 alpha = (byte)Math.Round(Math.Max(clamped, 0.45) * 255);
             }
-            else if (aesthetic == "frost-minimal" || aesthetic == "borderless")
+            else if (aesthetic == "borderless")
             {
                 alpha = (byte)Math.Round(Math.Clamp(clamped * 0.64, 0.16, 0.80) * 255);
             }

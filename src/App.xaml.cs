@@ -180,27 +180,13 @@ public partial class App : Application
         // and prevents layered-child D3D glitches inside Windows 11 Taskbar-Attached mode.
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
 
-        try { SetPreferredAppMode(2); } catch { }
+        try { SetPreferredAppMode(2); } catch (Exception ex) { AppLog.Write($"SetPreferredAppMode unavailable: {ex.Message}"); }
 
         AppLog.Write($"Starting PulseBar on .NET {Environment.Version} ({Environment.OSVersion})");
 
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             AppLog.WriteError("UnhandledException", args.ExceptionObject);
-            if (args.IsTerminating) return;
-            try
-            {
-                if (!Dispatcher.HasShutdownStarted)
-                {
-                    Dispatcher.BeginInvoke(() =>
-                        MessageBox.Show(
-                            "PulseBar encountered an unexpected error and wrote diagnostics to %LOCALAPPDATA%\\PulseBar\\pulsebar-error.log.",
-                            "PulseBar",
-                            MessageBoxButton.OK,
-                            MessageBoxImage.Error));
-                }
-            }
-            catch { }
         };
 
         TaskScheduler.UnobservedTaskException += (_, args) =>
@@ -251,14 +237,6 @@ public partial class App : Application
             }
         };
 
-        var trimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.0) };
-        trimTimer.Tick += (_, _) =>
-        {
-            trimTimer.Stop();
-            TrimMemory(compact: true);
-        };
-        trimTimer.Start();
-
         base.OnStartup(e);
 
         var mainWin = new MainWindow();
@@ -287,20 +265,4 @@ public partial class App : Application
         catch { }
     }
 
-    public static void TrimMemory(bool compact = false)
-    {
-        try
-        {
-            if (compact)
-            {
-                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-                GC.Collect(2, GCCollectionMode.Aggressive, blocking: false, compacting: true);
-            }
-            else
-            {
-                GC.Collect(1, GCCollectionMode.Optimized, blocking: false);
-            }
-        }
-        catch { }
-    }
 }

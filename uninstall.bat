@@ -12,6 +12,15 @@ if %errorlevel% neq 0 (
 echo ==================================================
 echo  PulseBar Uninstaller
 echo ==================================================
+if exist "%SCRIPT_DIR%\src\PulseBar.csproj" (
+  echo [!] Source code folder detected: %SCRIPT_DIR%
+  echo [!] Refusing to run uninstall.bat inside a source/development project.
+  echo [!] To remove PulseBar, run uninstall.bat from your extracted release folder
+  echo     ^(or manually delete build outputs like src\bin and src\obj^).
+  popd >nul 2>nul
+  pause
+  exit /b 1
+)
 echo Target folder: %SCRIPT_DIR%
 if defined LOCALAPPDATA (
   echo Settings/logs: %LOCALAPPDATA%\PulseBar
@@ -61,46 +70,12 @@ reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApprov
   reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" /v PulseBar /f >nul 2>nul
 )
 
-set "IS_SOURCE=0"
-if exist "%SCRIPT_DIR%\src\PulseBar.csproj" set "IS_SOURCE=1"
-
-if "%IS_SOURCE%"=="1" (
-  if exist "%SCRIPT_DIR%\src\obj" (
-    where dotnet >nul 2>nul && dotnet build-server shutdown >nul 2>nul
-  )
-  if exist "%SCRIPT_DIR%\src\bin" rmdir /s /q "%SCRIPT_DIR%\src\bin" 2>nul
-  if exist "%SCRIPT_DIR%\src\obj" rmdir /s /q "%SCRIPT_DIR%\src\obj" 2>nul
-  echo [+] Cleared PulseBar build artifacts ^(src\bin, src\obj^).
-)
-
 for %%F in (
   PulseBar.exe PulseBar.dll PulseBar.pdb PulseBar.deps.json PulseBar.runtimeconfig.json PulseBar.ico
-  LICENSE pulsebar-diag.log pulsebar-diag.txt
+  README.md LICENSE pulsebar-diag.log pulsebar-diag.txt
   launch.bat build-release.bat
 ) do (
   if exist "%SCRIPT_DIR%\%%F" del /f /q "%SCRIPT_DIR%\%%F" >nul 2>nul
-)
-
-if "%IS_SOURCE%"=="1" (
-  for %%F in (
-    settings.json presets.json README.md LICENSE .gitignore
-    .github\workflows\release.yml
-    config\settings.json config\presets.json
-    src\PulseBar.csproj src\app.manifest src\PulseBar.ico src\App.xaml src\App.xaml.cs
-    src\Core\Models.cs src\Core\MediaAudioEngine.cs
-    src\UI\VisualizerCanvas.cs src\UI\MainWindow.xaml src\UI\MainWindow.xaml.cs
-    src\UI\FlyoutWindow.xaml src\UI\FlyoutWindow.xaml.cs
-    src\UI\ContextMenuWindow.xaml src\UI\ContextMenuWindow.xaml.cs
-    src\UI\SettingsWindow.xaml src\UI\SettingsWindow.xaml.cs
-  ) do (
-    if exist "%SCRIPT_DIR%\%%F" del /f /q "%SCRIPT_DIR%\%%F" >nul 2>nul
-  )
-  rmdir ".github\workflows" 2>nul
-  rmdir ".github" 2>nul
-  rmdir "src\Core" 2>nul
-  rmdir "src\UI" 2>nul
-  rmdir "src" 2>nul
-  rmdir "config" 2>nul
 )
 
 if defined LOCALAPPDATA (

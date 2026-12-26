@@ -536,7 +536,7 @@
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
         <Button Content="Open Data Folder" FontSize="11" Click="OnOpenDataFolderClick" />
         <Button x:Name="CopyDiagButton" Content="Copy Diagnostics" FontSize="11" Margin="6,0,0,0" Click="OnCopyDiagnosticsClick" />
-        <TextBlock Text="v1.0.0" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="10,0,0,0" />
+        <TextBlock Text="v1.0.2" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="10,0,0,0" />
       </StackPanel>
       <Button HorizontalAlignment="Right" Content="Reset Defaults" FontSize="11" Click="OnResetDefaultsClick" />
     </Grid>

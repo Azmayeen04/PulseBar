@@ -374,6 +374,7 @@ public partial class MainWindow : Window
     private int _embedEjectCount;
     private bool _isPillHovered;
     private bool _autoCompactForSpace;
+    private double _lastFullPillWidth;
     private long _lastUiaRefreshTicks;
     private bool _uiaRefreshQueued;
     private Brush _attachedHoverBgBrush = Brushes.Transparent;
@@ -397,7 +398,6 @@ public partial class MainWindow : Window
     private bool _isBatteryEco;
     private bool _wasHoldingFlyout;
     private bool _isTaskbarSliding;
-    private long _lastMemoryCheckTicks;
     private int _artDecodeSeq;
     private static readonly uint _ownPid = (uint)Environment.ProcessId;
     private static readonly StringBuilder _fgClassSb = new(64);
@@ -706,7 +706,19 @@ public partial class MainWindow : Window
             if (key?.GetValue("AppsUseLightTheme") is int appVal)
                 return appVal != 0;
         }
-        catch { }
+        catch (Exception ex) { AppLog.Write($"ResolveIsLightTheme failed: {ex.Message}"); }
+        return false;
+    }
+
+    public static bool ResolveIsTaskbarLeftAligned()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", false);
+            if (key?.GetValue("TaskbarAl") is int alignVal)
+                return alignVal == 0;
+        }
+        catch (Exception ex) { AppLog.Write($"ResolveIsTaskbarLeftAligned failed: {ex.Message}"); }
         return false;
     }
 
@@ -714,9 +726,8 @@ public partial class MainWindow : Window
     {
         try
         {
-            string legacySettingsPath = Path.Combine(AppContext.BaseDirectory, "settings.json");
             var loadedSettings = LoadJsonWithRecovery<WidgetSettings>(
-                _settingsPath, legacySettingsPath, "PulseBar.settings.json", "settings.json");
+                _settingsPath, "PulseBar.settings.json", "settings.json");
             _settings = loadedSettings ?? new WidgetSettings();
             _settings = _settings with
             {
@@ -726,9 +737,8 @@ public partial class MainWindow : Window
                 AppRules = _settings.AppRules ?? new List<SmtcAppRule>(),
             };
 
-            string legacyPresetsPath = Path.Combine(AppContext.BaseDirectory, "presets.json");
             _presets = LoadJsonWithRecovery<List<VisualizerPreset>>(
-                _presetsPath, legacyPresetsPath, "PulseBar.presets.json", "presets.json") ?? new List<VisualizerPreset>();
+                _presetsPath, "PulseBar.presets.json", "presets.json") ?? new List<VisualizerPreset>();
             if (_presets.Count == 0)
                 _presets.Add(new VisualizerPreset());
 
@@ -743,18 +753,6 @@ public partial class MainWindow : Window
 
             await RefreshTaskbarMetricsAsync();
             InstallTaskbarHook();
-
-            // Migrate legacy static CustomTop into relative CustomTopOffset so Shift+Drag tracks auto-hide
-            if (_settings.CustomTop.HasValue && !_settings.CustomTopOffset.HasValue)
-            {
-                double baseTop = GetCurrentAnchorTop();
-                _settings = _settings with
-                {
-                    CustomTopOffset = _settings.CustomTop.Value - baseTop,
-                    CustomTop = null
-                };
-                SaveSettings();
-            }
 
             if (ShouldUseEmbeddedHost())
                 TryAttachToTaskbar();
@@ -793,25 +791,30 @@ public partial class MainWindow : Window
         }
     }
 
-    private static T? LoadJsonWithRecovery<T>(string primaryPath, string legacyPath, string embeddedResourceName, string label) where T : class
+    private static readonly JsonSerializerOptions LenientJsonOptions = new()
     {
-        foreach (string path in new[] { primaryPath, legacyPath })
+        AllowTrailingCommas = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+    };
+
+    private static T? LoadJsonWithRecovery<T>(string primaryPath, string embeddedResourceName, string label) where T : class
+    {
+        if (File.Exists(primaryPath))
         {
-            if (!File.Exists(path)) continue;
             try
             {
-                string raw = File.ReadAllText(path);
+                string raw = File.ReadAllText(primaryPath);
                 if (!string.IsNullOrWhiteSpace(raw))
                 {
-                    T? parsed = JsonSerializer.Deserialize<T>(raw);
+                    T? parsed = JsonSerializer.Deserialize<T>(raw, LenientJsonOptions);
                     if (parsed is not null)
                         return parsed;
                 }
-                QuarantineCorruptFile(path, $"{label} was empty or null");
+                QuarantineCorruptFile(primaryPath, $"{label} was empty or null");
             }
             catch (Exception ex)
             {
-                QuarantineCorruptFile(path, $"{label} parse failed: {ex.Message}");
+                QuarantineCorruptFile(primaryPath, $"{label} parse failed: {ex.Message}");
             }
         }
 
@@ -819,7 +822,7 @@ public partial class MainWindow : Window
         {
             string? embedded = ReadEmbeddedText(embeddedResourceName);
             if (!string.IsNullOrWhiteSpace(embedded))
-                return JsonSerializer.Deserialize<T>(embedded);
+                return JsonSerializer.Deserialize<T>(embedded, LenientJsonOptions);
         }
         catch (Exception ex)
         {
@@ -852,15 +855,11 @@ public partial class MainWindow : Window
         if (mode == "primary") return primary;
 
         var taskbars = new List<IntPtr>();
-        EnumWindows((h, _) =>
-        {
-            var sb = new StringBuilder(64);
-            GetClassName(h, sb, sb.Capacity);
-            string cls = sb.ToString();
-            if (cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd")
-                taskbars.Add(h);
-            return true;
-        }, IntPtr.Zero);
+        if (primary != IntPtr.Zero)
+            taskbars.Add(primary);
+        IntPtr secondary = IntPtr.Zero;
+        while ((secondary = FindWindowExW(IntPtr.Zero, secondary, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
+            taskbars.Add(secondary);
 
         if (mode == "cursor" && GetCursorPos(out POINT pt))
         {
@@ -1349,7 +1348,7 @@ public partial class MainWindow : Window
 
     private bool UsesSeamlessTaskbarChrome() =>
         _isEmbeddedInTaskbar &&
-        _settings.Aesthetic is "windhawk-fluentglass" or "frost-minimal" or "borderless";
+        _settings.Aesthetic is "windhawk-fluentglass" or "borderless";
 
     private static Color BlendColor(Color a, Color b, double amount)
     {
@@ -1435,7 +1434,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            // Default: Fluent Glass (also graceful fallback for legacy frost-minimal / acrylic-glass / widbar-card IDs)
+            // Default: Fluent Glass
             PillContainer.Opacity = 1.0;
             double effective = _settings.Performance.LowGpuFlatMode ? Math.Max(0.45, opacityFactor) : opacityFactor;
             byte alpha = opacityFactor >= 0.995 ? (byte)255 : (byte)Math.Round(effective * 255);
@@ -1455,7 +1454,7 @@ public partial class MainWindow : Window
         double fs = Math.Clamp(_settings.FontScale <= 0 ? 1.0 : _settings.FontScale, 0.85, 1.45);
         double maxW = Math.Clamp(_settings.WidgetMaxWidth <= 0 ? 250.0 : _settings.WidgetMaxWidth, 160.0, 420.0);
         TrackPanel.Visibility = (_settings.ShowTrackText && !_autoCompactForSpace) ? Visibility.Visible : Visibility.Collapsed;
-        InlineControlsPanel.Visibility = (_settings.ShowControlsInline || _settings.Aesthetic == "widbar-card")
+        InlineControlsPanel.Visibility = _settings.ShowControlsInline
             ? Visibility.Visible
             : Visibility.Collapsed;
 
@@ -1580,7 +1579,7 @@ public partial class MainWindow : Window
             batteryEco = onBattery || saverOn;
         }
         _isBatteryEco = batteryEco;
-        bool sleepNow = _displayOff || _fullscreenHidden;
+        bool sleepNow = _displayOff || _fullscreenHidden || _userHidden;
         Visualizer.UpdatePowerState(_isBatteryEco, sleepNow);
         _engine.SetExternalSleep(sleepNow);
     }
@@ -1802,12 +1801,6 @@ public partial class MainWindow : Window
             _uiaRefreshQueued = false;
             _lastUiaRefreshTicks = nowTicks;
             _ = RefreshTaskbarMetricsAsync();
-        }
-        if (!_isPlayingCurrent && !_vsyncHooked && _settingsWindow is null && nowTicks - _lastMemoryCheckTicks >= 60_000)
-        {
-            _lastMemoryCheckTicks = nowTicks;
-            if (Environment.WorkingSet > 45L * 1024L * 1024L)
-                App.TrimMemory(compact: true);
         }
         if (_settings.ShowTaskbarProgress && _isPlayingCurrent && !_isOffscreenHidden && _lastTrack is not null)
             UpdateTaskbarProgressUi(forceQuery: false);
@@ -2286,17 +2279,24 @@ public partial class MainWindow : Window
             }
             else
             {
+                if (TrackPanel.Visibility == Visibility.Visible && w > 0)
+                    _lastFullPillWidth = w;
                 double rightFreeGap = (m is { HasTray: true } && clusterR > 0) ? (trayAnchor - clusterR) : 0;
                 double leftFreeGap = (m is { HasStart: true }) ? (m.StartLeft - leftSafeStart) : 0;
-                double needW = w + gap * 2;
-                double compactNeedW = Math.Max(92.0, w - (TrackPanel.Visibility == Visibility.Visible ? Math.Max(60.0, TrackPanel.ActualWidth + 10.0) : 0.0)) + gap * 2;
+                double fullW = (_autoCompactForSpace && _lastFullPillWidth > w) ? _lastFullPillWidth : w;
+                double needW = fullW + gap * 2;
+                double compactW = TrackPanel.Visibility == Visibility.Visible
+                    ? Math.Max(92.0, w - Math.Max(60.0, TrackPanel.ActualWidth + 10.0))
+                    : Math.Max(92.0, w);
+                double compactNeedW = compactW + gap * 2;
 
-                if (_isEmbeddedInTaskbar || _settings.TaskbarAlignment == "left")
+                bool isLeftAligned = _isEmbeddedInTaskbar || _settings.TaskbarAlignment == "left" || ResolveIsTaskbarLeftAligned();
+                if (isLeftAligned)
                 {
                     // Classic native taskbar widget placement: left of system tray when clear of open app icons.
                     if (m is { HasTray: true } && (clusterR <= 0 || rightFreeGap >= needW))
                     {
-                        targetLeft = trayAnchor - w - gap + _settings.OffsetX;
+                        targetLeft = trayAnchor - fullW - gap + _settings.OffsetX;
                     }
                     else if (m is { HasStart: true } && leftFreeGap >= needW)
                     {
@@ -2305,7 +2305,7 @@ public partial class MainWindow : Window
                     else if (m is { HasTray: true } && rightFreeGap >= compactNeedW)
                     {
                         wantCompact = true;
-                        targetLeft = trayAnchor - Math.Max(92.0, w - 80.0) - gap + _settings.OffsetX;
+                        targetLeft = trayAnchor - compactW - gap + _settings.OffsetX;
                     }
                     else if (m is { HasStart: true } && leftFreeGap >= compactNeedW)
                     {
@@ -3699,7 +3699,6 @@ public partial class MainWindow : Window
         _settingsWindow.Closed += (_, _) =>
         {
             _settingsWindow = null;
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () => App.TrimMemory(compact: true));
         };
         _settingsWindow.Show();
     }
@@ -3717,6 +3716,14 @@ public partial class MainWindow : Window
             prev.Performance.SleepOnPause != updatedSettings.Performance.SleepOnPause ||
             prev.Performance.MaxArtDecodePx != updatedSettings.Performance.MaxArtDecodePx ||
             !ReferenceEquals(prev.AppRules, updatedSettings.AppRules);
+
+        if (prev.WidgetMaxWidth != updatedSettings.WidgetMaxWidth ||
+            prev.ShowControlsInline != updatedSettings.ShowControlsInline ||
+            Math.Abs(prev.FontScale - updatedSettings.FontScale) > 0.01 ||
+            prev.ShowTrackText != updatedSettings.ShowTrackText)
+        {
+            _lastFullPillWidth = 0;
+        }
 
         _settings = updatedSettings;
         _presets = updatedPresets;
@@ -3804,6 +3811,7 @@ public partial class MainWindow : Window
             _flyoutWindow?.HideFlyout();
             _contextMenuWindow?.HideMenu();
             SetClickThrough(true);
+            ApplyPowerEcoState();
             Visualizer.SetHostVisible(false);
             Visibility = Visibility.Hidden;
             Opacity = 0;
@@ -3891,7 +3899,7 @@ public partial class MainWindow : Window
             if (approvedKey?.GetValue(RunValueName) is byte[] data && data.Length > 0)
                 return (data[0] & 1) == 1;
         }
-        catch { }
+        catch (Exception ex) { AppLog.Write($"IsStartupDisabledByTaskManager failed: {ex.Message}"); }
         return false;
     }
 
@@ -3943,13 +3951,23 @@ public partial class MainWindow : Window
         }
     }
 
-    public static void SetAutoStartEnabled(bool enabled)
+    public static bool SetAutoStartEnabled(bool enabled)
     {
         try
         {
+            if (enabled && IsStartupDisabledByTaskManager())
+            {
+                MessageBox.Show(
+                    "Windows disabled PulseBar under Task Manager > Startup apps.\n\nRe-enable PulseBar there to start automatically with Windows.",
+                    "PulseBar",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return false;
+            }
+
             using var key = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: true)
                 ?? Registry.CurrentUser.CreateSubKey(RunRegistryPath);
-            if (key is null) return;
+            if (key is null) return false;
 
             if (enabled)
             {
@@ -3960,10 +3978,12 @@ public partial class MainWindow : Window
             {
                 key.DeleteValue(RunValueName, throwOnMissingValue: false);
             }
+            return true;
         }
         catch (Exception ex)
         {
             AppLog.WriteError("SetAutoStartEnabled", ex);
+            return false;
         }
     }
 
@@ -4231,7 +4251,7 @@ public partial class MainWindow : Window
                 if (loaded != IntPtr.Zero) return loaded;
             }
         }
-        catch { }
+        catch (Exception ex) { AppLog.Write($"LoadWindowIcon file failed: {ex.Message}"); }
 
         const int size = 16;
         byte[] bgra = null!;
@@ -4253,7 +4273,7 @@ public partial class MainWindow : Window
                 }
             }
         }
-        catch { }
+        catch (Exception ex) { AppLog.Write($"LoadWindowIcon resource failed: {ex.Message}"); }
 
         bgra ??= BuildEqualizerPixels(size);
         byte[] mask = new byte[size * size / 8];

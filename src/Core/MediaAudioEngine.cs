@@ -423,13 +423,13 @@ public sealed class MediaAudioEngine : IDisposable
                 pinnedYielded ||
                 (playingSpotifyFound && !activeIsSpotify && !pinnedStillActive);
         }
-        catch { }
+        catch (Exception ex) { AppLog.Write($"CheckPlaybackPriorityDrift skipped: {ex.Message}"); }
         finally
         {
             try { _smtcGate.Release(); } catch (ObjectDisposedException) { }
         }
 
-        if (triggerRefresh)
+        if (triggerRefresh || Interlocked.CompareExchange(ref _refreshQueued, 0, 1) == 1)
         {
             _thumbnailDirty = true;
             _ = RefreshAllSessionsAsync();
@@ -1003,13 +1003,16 @@ public sealed class MediaAudioEngine : IDisposable
             {
                 try { old.MediaPropertiesChanged -= OnSessionMediaChanged; } catch { }
                 try { old.PlaybackInfoChanged -= OnSessionPlaybackChanged; } catch { }
-                try { old.TimelinePropertiesChanged -= OnSessionTimelineChanged; } catch { }
             }
             _watchedSessions.Clear();
 
             IReadOnlyList<GlobalSystemMediaTransportControlsSession> allSessions;
             try { allSessions = _smtcManager.GetSessions(); }
-            catch { allSessions = Array.Empty<GlobalSystemMediaTransportControlsSession>(); }
+            catch (Exception ex)
+            {
+                AppLog.Write($"GetSessions failed: {ex.Message}");
+                allSessions = Array.Empty<GlobalSystemMediaTransportControlsSession>();
+            }
             GlobalSystemMediaTransportControlsSession? currentWinSession = null;
             try { currentWinSession = _smtcManager.GetCurrentSession(); } catch { }
             string? currentWinAppId = currentWinSession?.SourceAppUserModelId;
@@ -1020,10 +1023,9 @@ public sealed class MediaAudioEngine : IDisposable
                 {
                     s.MediaPropertiesChanged += OnSessionMediaChanged;
                     s.PlaybackInfoChanged += OnSessionPlaybackChanged;
-                    s.TimelinePropertiesChanged += OnSessionTimelineChanged;
                     _watchedSessions.Add(s);
                 }
-                catch { }
+                catch (Exception ex) { AppLog.Write($"Session subscribe failed: {ex.Message}"); }
             }
 
             if (_watchedSessions.Count == 0)
@@ -1071,7 +1073,7 @@ public sealed class MediaAudioEngine : IDisposable
                         else if (wPlay)
                             otherPlayingNow = true;
                     }
-                    catch { }
+                    catch (Exception ex) { AppLog.Write($"Pinned yield check skipped: {ex.Message}"); }
                 }
 
                 if (!pinnedPlayingNow && otherPlayingNow)
@@ -1284,7 +1286,7 @@ public sealed class MediaAudioEngine : IDisposable
                     posSec = durSec > 0 ? Math.Clamp(rawPos, 0, durSec) : Math.Max(0, rawPos);
                 }
             }
-            catch { }
+            catch (Exception ex) { AppLog.Write($"Timeline read skipped: {ex.Message}"); }
 
             bool canSeek = durSec > 1 && (controls?.IsPlaybackPositionEnabled ?? true);
             string outputDevice = GetDefaultOutputDeviceName();
@@ -1518,11 +1520,6 @@ public sealed class MediaAudioEngine : IDisposable
 
     private void OnSessionPlaybackChanged(GlobalSystemMediaTransportControlsSession sender, object args) =>
         _ = RefreshAllSessionsAsync();
-
-    private void OnSessionTimelineChanged(GlobalSystemMediaTransportControlsSession sender, object args)
-    {
-        // Timeline ticks happen every ~1-2s; Flyout queries GetLiveTimeline() on demand so no full SMTC re-enumeration is needed here.
-    }
 
     private SmtcAppRule? FindRule(string appId, string friendlyName)
     {
@@ -1877,7 +1874,6 @@ public sealed class MediaAudioEngine : IDisposable
             {
                 s.MediaPropertiesChanged -= OnSessionMediaChanged;
                 s.PlaybackInfoChanged -= OnSessionPlaybackChanged;
-                s.TimelinePropertiesChanged -= OnSessionTimelineChanged;
             }
             _watchedSessions.Clear();
         }

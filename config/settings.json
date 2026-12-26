@@ -4,7 +4,7 @@
   "flyoutTheme": "acrylic",
   "flyoutOpacity": 0.85,
   "fontScale": 1.15,
-  "widgetMaxWidth": 270,
+  "widgetMaxWidth": 260,
   "scrollLongTitles": false,
   "scrollAction": "switch-session",
   "rightClickAction": "menu",

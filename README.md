@@ -24,7 +24,7 @@
 ### Using PulseBar
 1. **Customize**: click the pill to open the **Flyout card** and click the gear icon (`⚙`), or right-click the widget / System Tray icon > **Customize PulseBar...**.
    - **Host Mode:** **Overlay** is the default (recommended for Windows 11). **Taskbar-Attached** is available as an experimental toggle (best for Windows 10).
-   - **First-run note:** PulseBar defaults to **All Media** so Spotify, Apple Music, YouTube (Edge/Chrome/Brave), and podcasts appear immediately. Switch to **Music Only** anytime from the Tray Menu or Settings.
+   - **First-run note:** PulseBar defaults to **All Media** so Spotify, Apple Music, YouTube (Edge/Chrome/Brave), and podcasts appear immediately. Switch to **Music Only** anytime from the Tray Menu or Settings. The visualizer bars react to all sound on your default audio output device (music, games, videos, and notifications).
 2. **Move & Seek**: hold **Shift + Left-Drag** (or **Alt + Drag**) to place the pill anywhere (switches Dock Position to `Manual`), **Ctrl + Shift + Drag** to slide horizontally along the taskbar, or click/drag the **Flyout progress bar** to seek tracks.
 3. **Updating & Uninstalling**: to update, quit PulseBar from the System Tray and replace `PulseBar.exe`. To uninstall, run `uninstall.bat` (portable apps do not appear in Windows *Installed Apps*).
 
@@ -49,6 +49,6 @@ Community releases may be unsigned. On first launch, Windows Defender SmartScree
 | `config/settings.json` / `presets.json` | Default settings & presets embedded into `PulseBar.exe` | Embedded |
 | `src/PulseBar.csproj` / `src/app.manifest` | .NET 10 LTS project & Windows manifest (`asInvoker`, `PerMonitorV2`) | Source only |
 | `src/PulseBar.ico` | Multi-resolution (16/32/48 px) tray & executable icon embedded into `PulseBar.exe` | Embedded |
-| `src/App.xaml` + `.cs` | Single-instance guard, System32 DLL search hardening, memory trim & capped logging | Source only |
+| `src/App.xaml` + `.cs` | Single-instance guard, System32 DLL search hardening & capped logging | Source only |
 | `src/Core/` | `Models.cs` + `MediaAudioEngine.cs` (WASAPI FFT, SMTC, bounded art LRU cache & seek) | Source only |
 | `src/UI/` | `MainWindow`, `FlyoutWindow`, `ContextMenuWindow`, `SettingsWindow`, `VisualizerCanvas` | Source only |

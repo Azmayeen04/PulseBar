@@ -304,18 +304,16 @@ public partial class SettingsWindow : Window
         var rules = _settings.AppRules ?? new List<SmtcAppRule>();
         if (rules.Count == 0)
         {
-            rules = new List<SmtcAppRule>
+            var emptyNote = new TextBlock
             {
-                new() { AppId = "Spotify.exe", AppName = "Spotify", DefaultMediaType = "music", Behavior = "allow" },
-                new() { AppId = "AppleMusic.exe", AppName = "Apple Music", DefaultMediaType = "music", Behavior = "allow" },
-                new() { AppId = "TIDAL.exe", AppName = "Tidal", DefaultMediaType = "music", Behavior = "allow" },
-                new() { AppId = "brave.exe", AppName = "Brave", DefaultMediaType = "video", Behavior = "allow" },
-                new() { AppId = "msedge.exe", AppName = "Edge", DefaultMediaType = "video", Behavior = "allow" },
-                new() { AppId = "chrome.exe", AppName = "Chrome", DefaultMediaType = "video", Behavior = "allow" },
-                new() { AppId = "firefox.exe", AppName = "Firefox", DefaultMediaType = "video", Behavior = "allow" },
-                new() { AppId = "vlc.exe", AppName = "VLC", DefaultMediaType = "video", Behavior = "block" },
+                Text = "No custom rules — detected apps use default behavior.",
+                FontSize = 11,
+                Margin = new Thickness(0, 4, 0, 2),
+                TextWrapping = TextWrapping.Wrap,
             };
-            _settings = _settings with { AppRules = rules };
+            emptyNote.SetResourceReference(TextBlock.ForegroundProperty, "TextMuted");
+            AppRulesPanel.Children.Add(emptyNote);
+            return;
         }
 
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -737,7 +735,14 @@ public partial class SettingsWindow : Window
     private void OnAutoStartChanged(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        MainWindow.SetAutoStartEnabled(AutoStartCheck.IsChecked == true);
+        bool desired = AutoStartCheck.IsChecked == true;
+        if (!MainWindow.SetAutoStartEnabled(desired) && desired)
+        {
+            _loading = true;
+            AutoStartCheck.IsChecked = false;
+            _loading = false;
+            return;
+        }
         _onApply(_settings, _presets);
     }
 
