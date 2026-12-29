@@ -6,8 +6,6 @@
 <img width="426" height="66" alt="PulsBar" src="https://github.com/user-attachments/assets/51f71d6f-47ac-4863-9778-3d34086296c0" />
 </p>
 
-> **Requires:** Windows 10 (build 19041+) or Windows 11 with a bottom-edge horizontal taskbar. Built on **.NET 10 LTS** (`net10.0-windows10.0.19041.0`) with automatic roll-forward.
-
 ## Quick Start
 
 ### Option A — Download & Run (Recommended · No .NET Needed)
@@ -25,8 +23,9 @@
 
 ## Highlights
 <img width="985" height="55" alt="PulseBar taskbar media visualizer" src="https://github.com/user-attachments/assets/c01905e7-41b2-42cb-b088-1fc9e16e1c4a" />
+
 - **7 visualizer presets** reacting smoothly to live WASAPI loopback audio — from tight studio bars to vinyl horizon and neon wave.
-- **5 borderless preview card themes**: **Translucent Glass**, **Album Tint** (live album-color gradient with adjustable **Tint Strength**), **Match Pill**, **Clear Frost**, and **Midnight Solid** — with compact mode and custom corner rounding.
+- **5 preview card themes**: **Translucent Glass**, **Album Tint** (live album-color gradient with adjustable **Tint Strength**), **Match Pill**, **Clear Frost**, and **Midnight Solid** — with compact mode and custom corner rounding.
 - **Auto-hide native**: slides in lockstep with the Windows taskbar, stays open while a card or menu is active, and keeps out of the way of fullscreen apps and shell overlays.
 - **Quick controls everywhere**: inline transport, tray menu preset cycler, wheel volume, live output device readout, and keyboard shortcuts (`Space`, `←/→`, `Ctrl+←/→`, `↑/↓`, `M`, `Tab`, `Ctrl+C`).
 - **Backup & restore**: one-click JSON export/import in Settings, plus built-in diagnostics when you need them.
