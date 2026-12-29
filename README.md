@@ -2,10 +2,9 @@
 
 **Your music, living on the Windows taskbar.** A quiet, local-only media pill and live audio visualizer for Windows 10 & 11 — no bloat, no cloud, no drama.
 
-<img width="985" height="55" alt="PulseBar taskbar media visualizer" src="https://github.com/user-attachments/assets/c01905e7-41b2-42cb-b088-1fc9e16e1c4a" />
-
+<p align="center">
 <img width="426" height="66" alt="PulsBar" src="https://github.com/user-attachments/assets/51f71d6f-47ac-4863-9778-3d34086296c0" />
-
+</p>
 
 > **Requires:** Windows 10 (build 19041+) or Windows 11 with a bottom-edge horizontal taskbar. Built on **.NET 10 LTS** (`net10.0-windows10.0.19041.0`) with automatic roll-forward.
 
@@ -25,6 +24,7 @@
 </p>
 
 ## Highlights
+<img width="985" height="55" alt="PulseBar taskbar media visualizer" src="https://github.com/user-attachments/assets/c01905e7-41b2-42cb-b088-1fc9e16e1c4a" />
 - **7 visualizer presets** reacting smoothly to live WASAPI loopback audio — from tight studio bars to vinyl horizon and neon wave.
 - **5 borderless preview card themes**: **Translucent Glass**, **Album Tint** (live album-color gradient with adjustable **Tint Strength**), **Match Pill**, **Clear Frost**, and **Midnight Solid** — with compact mode and custom corner rounding.
 - **Auto-hide native**: slides in lockstep with the Windows taskbar, stays open while a card or menu is active, and keeps out of the way of fullscreen apps and shell overlays.
