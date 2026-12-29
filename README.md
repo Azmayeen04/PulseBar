@@ -4,6 +4,9 @@
 
 <img width="985" height="55" alt="PulseBar taskbar media visualizer" src="https://github.com/user-attachments/assets/c01905e7-41b2-42cb-b088-1fc9e16e1c4a" />
 
+<img width="426" height="66" alt="PulsBar" src="https://github.com/user-attachments/assets/51f71d6f-47ac-4863-9778-3d34086296c0" />
+
+
 > **Requires:** Windows 10 (build 19041+) or Windows 11 with a bottom-edge horizontal taskbar. Built on **.NET 10 LTS** (`net10.0-windows10.0.19041.0`) with automatic roll-forward.
 
 ## Quick Start
