@@ -183,8 +183,11 @@
     </Style>
   </Window.Resources>
 
-  <Border x:Name="FlyoutCard" Width="320" Margin="0" CornerRadius="8" Padding="14" Background="#04121316" BorderBrush="#36FFFFFF" BorderThickness="1">
-    <StackPanel>
+  <Border x:Name="FlyoutCard" Width="320" Margin="0" CornerRadius="10" Padding="14" Background="#80101218" BorderThickness="0" SnapsToDevicePixels="True" UseLayoutRounding="True">
+    <StackPanel x:Name="FlyoutContent">
+      <StackPanel.RenderTransform>
+        <TranslateTransform x:Name="FlyoutSlideTransform" Y="0" />
+      </StackPanel.RenderTransform>
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
@@ -198,7 +201,7 @@
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Border x:Name="FlyoutArtBorder" Grid.Column="0" Width="52" Height="52" CornerRadius="9" Background="#1E293B" BorderThickness="1" BorderBrush="#22FFFFFF">
+            <Border x:Name="FlyoutArtBorder" Grid.Column="0" Width="52" Height="52" CornerRadius="9" Background="#1E293B" BorderThickness="0">
               <Grid>
                 <Rectangle x:Name="FlyoutArtRect" RadiusX="8" RadiusY="8" RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False" Visibility="Collapsed">
                   <Rectangle.Fill>
@@ -209,12 +212,12 @@
               </Grid>
             </Border>
 
-            <StackPanel Grid.Column="1" Margin="11,0,4,0" VerticalAlignment="Center">
+            <StackPanel x:Name="FlyoutTextStack" Grid.Column="1" Margin="11,0,4,0" VerticalAlignment="Center">
               <TextBlock x:Name="FlyoutTitle" Text="Waiting for media..." FontSize="13.5" FontWeight="SemiBold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" />
-              <TextBlock x:Name="FlyoutArtist" Text="No active track" FontSize="11.5" Foreground="#CBD5E1" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
-              <StackPanel Orientation="Horizontal" Margin="0,2,0,0" VerticalAlignment="Center">
-                <TextBlock x:Name="FlyoutMeta" Text="SMTC Ready" FontSize="10.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="FlyoutOpenHintIcon" Text="&#xE8A7;" FontFamily="Segoe MDL2 Assets" FontSize="9" Foreground="#94A3B8" Margin="5,1,0,0" VerticalAlignment="Center" Opacity="0.72" Visibility="Collapsed" />
+              <TextBlock x:Name="FlyoutArtist" Text="No active track" FontSize="11.5" Foreground="#DDE2EA" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+              <StackPanel x:Name="FlyoutMetaRow" Orientation="Horizontal" Margin="0,2,0,0" VerticalAlignment="Center">
+                <TextBlock x:Name="FlyoutMeta" Text="SMTC Ready" FontSize="10.5" Foreground="#B8C0CC" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="FlyoutOpenHintIcon" Text="&#xE8A7;" FontFamily="Segoe MDL2 Assets" FontSize="9" Foreground="#B8C0CC" Margin="5,1,0,0" VerticalAlignment="Center" Opacity="0.80" Visibility="Collapsed" />
               </StackPanel>
             </StackPanel>
           </Grid>
@@ -226,7 +229,7 @@
         </StackPanel>
       </Grid>
 
-      <Grid Margin="0,12,0,0">
+      <Grid x:Name="FlyoutProgressSection" Margin="0,12,0,0">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
@@ -246,7 +249,7 @@
         </Grid>
       </Grid>
 
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
+      <StackPanel x:Name="FlyoutTransportRow" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
         <Button x:Name="FlyoutPrevBtn" Style="{StaticResource FlyoutFlatBtn}" Width="40" Height="40" Margin="0,0,4,0" Click="OnPrevClick" AutomationProperties.Name="Previous track" Content="&#xE892;" FontFamily="Segoe MDL2 Assets" FontSize="13.5" />
         <Button x:Name="FlyoutPlayBtn" Style="{StaticResource FlyoutPrimaryBtn}" Width="42" Height="42" Click="OnPlayPauseClick" AutomationProperties.Name="Play or pause" Content="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="14.5" />
         <Button x:Name="FlyoutNextBtn" Style="{StaticResource FlyoutFlatBtn}" Width="40" Height="40" Margin="4,0,0,0" Click="OnNextClick" AutomationProperties.Name="Next track" Content="&#xE893;" FontFamily="Segoe MDL2 Assets" FontSize="13.5" />

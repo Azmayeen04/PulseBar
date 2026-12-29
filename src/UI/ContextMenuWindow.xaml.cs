@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace PulseBar;
@@ -11,11 +12,6 @@ namespace PulseBar;
 public partial class ContextMenuWindow : Window
 {
     private const int GWL_HWNDPARENT = -8;
-    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-    private const int DWMWCP_ROUND = 2;
-    private const int WCA_ACCENT_POLICY = 19;
-    private const int ACCENT_DISABLED = 0;
-    private const int ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
     private const uint MONITOR_DEFAULTTONEAREST = 2;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -33,40 +29,14 @@ public partial class ContextMenuWindow : Window
         public uint dwFlags;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct AccentPolicy
-    {
-        public int AccentState;
-        public int AccentFlags;
-        public uint GradientColor;
-        public int AnimationId;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WindowCompositionAttributeData
-    {
-        public int Attribute;
-        public IntPtr Data;
-        public int SizeOfData;
-    }
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
-    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
-    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
-
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")] private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLong")] private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
-    [DllImport("user32.dll")] private static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
-    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     private readonly Action _onToggleVis;
     private readonly Action _onOpenSettings;
@@ -86,10 +56,13 @@ public partial class ContextMenuWindow : Window
     private readonly DispatcherTimer _outsideClickTimer;
 
     private IntPtr _ownerTrayHwnd;
-    private bool _blurRequested = true;
-    private Color _blurTintColor = Color.FromArgb(204, 18, 20, 26);
+    private bool _lowGpuFlat;
+    private bool _isLightTheme;
+    private bool _isMuted;
     private string? _lastThemeKey;
     private long _openedTicks;
+    private double _dpiScaleX = 1.0;
+    private double _dpiScaleY = 1.0;
 
     public long LastClosedTicks { get; private set; }
 
@@ -130,7 +103,7 @@ public partial class ContextMenuWindow : Window
         _outsideClickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         _outsideClickTimer.Tick += OnOutsideClickCheck;
 
-        SourceInitialized += (_, _) => ApplyWindowBackdrop(_blurRequested, _blurTintColor);
+        SourceInitialized += (_, _) => UpdateDpi();
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
@@ -150,22 +123,19 @@ public partial class ContextMenuWindow : Window
         if (string.Equals(key, _lastThemeKey, StringComparison.Ordinal))
             return;
         _lastThemeKey = key;
+        _lowGpuFlat = lowGpuFlat;
+        _isLightTheme = isLight;
 
         MenuCard.Width = Math.Round(248.0 * fs);
         MenuAccentDot.Background = FrozenBrush(accentColor);
 
-        bool wantBlur = !lowGpuFlat;
         Color tintBase = isLight
             ? Color.FromRgb(250, 250, 252)
             : aesthetic == "obsidian-glass" ? Color.FromRgb(10, 10, 14) : Color.FromRgb(18, 20, 26);
-        byte alpha = lowGpuFlat ? (byte)248 : (byte)204;
+        byte alpha = lowGpuFlat ? (byte)248 : isLight ? (byte)220 : (byte)204;
 
-        _blurRequested = wantBlur;
-        _blurTintColor = Color.FromArgb(alpha, tintBase.R, tintBase.G, tintBase.B);
-        ApplyWindowBackdrop(wantBlur, _blurTintColor);
-
-        MenuCard.Background = FrozenBrush(wantBlur ? Color.FromArgb(2, tintBase.R, tintBase.G, tintBase.B) : _blurTintColor);
-        MenuCard.BorderBrush = FrozenBrush(isLight ? Color.FromArgb(46, 15, 23, 42) : Color.FromArgb(62, 255, 255, 255));
+        MenuCard.Background = FrozenBrush(Color.FromArgb(alpha, tintBase.R, tintBase.G, tintBase.B));
+        MenuCard.BorderThickness = new Thickness(0);
         MenuHeaderBorder.Background = FrozenBrush(isLight ? Color.FromArgb(14, 15, 23, 42) : Color.FromArgb(18, 255, 255, 255));
 
         var primaryBrush = FrozenBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(241, 245, 249));
@@ -200,7 +170,7 @@ public partial class ContextMenuWindow : Window
         Resources["MenuQuitHoverBg"] = FrozenBrush(isLight ? Color.FromArgb(28, 239, 68, 68) : Color.FromArgb(42, 239, 68, 68));
     }
 
-    public void UpdateState(WidgetSettings settings, bool userHidden, bool isAutoStart, bool isEmbedded, MediaTrackInfo? track, string activePresetName = "")
+    public void UpdateState(WidgetSettings settings, bool userHidden, bool isAutoStart, bool isEmbedded, MediaTrackInfo? track, string activePresetName = "", bool isMuted = false, bool canMute = true)
     {
         MenuHeaderStatus.Text = track is null
             ? "Idle"
@@ -211,7 +181,7 @@ public partial class ContextMenuWindow : Window
         MenuPrevBtn.IsEnabled = hasTrack && track!.CanGoPrevious;
         MenuPlayBtn.IsEnabled = hasTrack && track!.CanPlayPause;
         MenuNextBtn.IsEnabled = hasTrack && track!.CanGoNext;
-        MenuMuteBtn.IsEnabled = hasTrack;
+        UpdateMuteState(isMuted, hasTrack && canMute);
         MenuCopyTrackBtn.IsEnabled = hasTrack && !string.IsNullOrWhiteSpace(track!.Title);
         MenuPresetBadgeText.Text = string.IsNullOrWhiteSpace(activePresetName) ? "Default" : activePresetName;
 
@@ -280,7 +250,6 @@ public partial class ContextMenuWindow : Window
             double nextTop = sAboveTop >= minY ? sAboveTop : Math.Min(mon.Bottom - settledH - 8, widgetTop + widgetHeight + 8);
             if (Math.Abs(nextLeft - Left) > 1.0) Left = nextLeft;
             if (Math.Abs(nextTop - Top) > 1.0) Top = nextTop;
-            _onAfterShow();
         });
     }
 
@@ -312,16 +281,61 @@ public partial class ContextMenuWindow : Window
             double nextTop = Math.Max(minY, curY - settledH - 12);
             if (Math.Abs(nextLeft - Left) > 1.0) Left = nextLeft;
             if (Math.Abs(nextTop - Top) > 1.0) Top = nextTop;
-            _onAfterShow();
         });
+    }
+
+    public void UpdateMuteState(bool isMuted, bool canMute = true)
+    {
+        _isMuted = isMuted;
+        MenuMuteBtn.IsEnabled = canMute;
+        MenuMuteIcon.Text = isMuted ? "\uE74F" : "\uE767";
+        System.Windows.Automation.AutomationProperties.SetName(MenuMuteBtn, isMuted ? "Unmute active app" : "Mute active app");
+        if (isMuted)
+        {
+            MenuMuteBtn.Background = FrozenBrush(_isLightTheme ? Color.FromArgb(40, 220, 38, 38) : Color.FromArgb(72, 239, 68, 68));
+            MenuMuteBtn.Foreground = FrozenBrush(_isLightTheme ? Color.FromRgb(185, 28, 28) : Color.FromRgb(252, 165, 165));
+        }
+        else
+        {
+            MenuMuteBtn.Background = Brushes.Transparent;
+            MenuMuteBtn.Foreground = FrozenBrush(_isLightTheme ? Color.FromRgb(15, 23, 42) : Color.FromRgb(241, 245, 249));
+        }
+    }
+
+    private void UpdateDpi()
+    {
+        try
+        {
+            var dpi = VisualTreeHelper.GetDpi(this);
+            if (dpi.DpiScaleX > 0) _dpiScaleX = dpi.DpiScaleX;
+            if (dpi.DpiScaleY > 0) _dpiScaleY = dpi.DpiScaleY;
+        }
+        catch { }
     }
 
     private void OpenWithFocus(IntPtr trayHwnd)
     {
         _openedTicks = Environment.TickCount64;
-        Show();
+        UpdateDpi();
+        if (_lowGpuFlat)
+        {
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1.0;
+        }
+        else
+        {
+            Opacity = 0.0;
+        }
         AttachOwnerToTaskbar(trayHwnd);
-        ForceForegroundFocus();
+        Show();
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+            SetForegroundWindow(hwnd);
+        if (!_lowGpuFlat)
+        {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(110)) { EasingFunction = ease });
+        }
         _onAfterShow();
         _outsideClickTimer.Start();
     }
@@ -355,34 +369,13 @@ public partial class ContextMenuWindow : Window
     private void AttachOwnerToTaskbar(IntPtr trayHwnd)
     {
         if (trayHwnd == IntPtr.Zero) return;
-        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        IntPtr hwnd = new WindowInteropHelper(this).EnsureHandle();
         if (hwnd == IntPtr.Zero || _ownerTrayHwnd == trayHwnd) return;
-
         _ownerTrayHwnd = trayHwnd;
         if (IntPtr.Size == 8)
             SetWindowLongPtr64(hwnd, GWL_HWNDPARENT, trayHwnd);
         else
             SetWindowLong32(hwnd, GWL_HWNDPARENT, trayHwnd.ToInt32());
-    }
-
-    private void ForceForegroundFocus()
-    {
-        IntPtr hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == IntPtr.Zero) return;
-
-        IntPtr fg = GetForegroundWindow();
-        uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out _) : 0;
-        uint curThread = GetCurrentThreadId();
-        bool attached = fgThread != 0 && fgThread != curThread && AttachThreadInput(curThread, fgThread, true);
-        try
-        {
-            SetForegroundWindow(hwnd);
-            Activate();
-        }
-        finally
-        {
-            if (attached) AttachThreadInput(curThread, fgThread, false);
-        }
     }
 
     private static (double Left, double Top, double Right, double Bottom) GetMonitorDip(
@@ -425,45 +418,6 @@ public partial class ContextMenuWindow : Window
         );
     }
 
-    private void ApplyWindowBackdrop(bool enableBlur, Color tintColor)
-    {
-        try
-        {
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd == IntPtr.Zero) return;
-
-            int corner = DWMWCP_ROUND;
-            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
-
-            uint abgr = ((uint)tintColor.A << 24) | ((uint)tintColor.B << 16) | ((uint)tintColor.G << 8) | tintColor.R;
-            var accent = new AccentPolicy
-            {
-                AccentState = enableBlur ? ACCENT_ENABLE_ACRYLICBLURBEHIND : ACCENT_DISABLED,
-                AccentFlags = enableBlur ? 2 : 0,
-                GradientColor = enableBlur ? abgr : 0,
-                AnimationId = 0,
-            };
-            int size = Marshal.SizeOf(accent);
-            IntPtr ptr = Marshal.AllocHGlobal(size);
-            try
-            {
-                Marshal.StructureToPtr(accent, ptr, false);
-                var data = new WindowCompositionAttributeData
-                {
-                    Attribute = WCA_ACCENT_POLICY,
-                    Data = ptr,
-                    SizeOfData = size,
-                };
-                SetWindowCompositionAttribute(hwnd, ref data);
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(ptr);
-            }
-        }
-        catch { }
-    }
-
     private static SolidColorBrush FrozenBrush(Color c)
     {
         var b = new SolidColorBrush(c);
@@ -474,7 +428,12 @@ public partial class ContextMenuWindow : Window
     private void OnPrevClick(object sender, RoutedEventArgs e) { HideMenu(); _onPrev(); }
     private void OnPlayPauseClick(object sender, RoutedEventArgs e) { HideMenu(); _onPlayPause(); }
     private void OnNextClick(object sender, RoutedEventArgs e) { HideMenu(); _onNext(); }
-    private void OnMuteClick(object sender, RoutedEventArgs e) { HideMenu(); _onToggleMute(); }
+    private void OnMuteClick(object sender, RoutedEventArgs e)
+    {
+        // Keep menu open and flip immediately so user gets crisp muted/unmuted feedback
+        UpdateMuteState(!_isMuted, MenuMuteBtn.IsEnabled);
+        _onToggleMute();
+    }
     private void OnPresetClick(object sender, RoutedEventArgs e) { HideMenu(); _onCyclePreset(); }
     private void OnCopyTrackClick(object sender, RoutedEventArgs e) { HideMenu(); _onCopyTrack(); }
     private void OnToggleVisClick(object sender, RoutedEventArgs e) { HideMenu(); _onToggleVis(); }

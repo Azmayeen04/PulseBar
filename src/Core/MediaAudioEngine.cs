@@ -1263,9 +1263,16 @@ public sealed class MediaAudioEngine : IDisposable
                 string resolvedAlbum;
                 if (props is not null)
                 {
+                    bool titleChanged = cachedMeta is not null
+                        && !string.IsNullOrWhiteSpace(props.Title)
+                        && !string.Equals(props.Title, cachedMeta.Title, StringComparison.Ordinal);
                     resolvedTitle = string.IsNullOrWhiteSpace(props.Title) ? (cachedMeta?.Title ?? c.FriendlyName) : props.Title;
-                    resolvedArtist = string.IsNullOrWhiteSpace(props.Artist) ? (cachedMeta?.Artist ?? c.FriendlyName) : props.Artist;
-                    resolvedAlbum = string.IsNullOrWhiteSpace(props.AlbumTitle) ? (cachedMeta?.Album ?? c.FriendlyName) : props.AlbumTitle;
+                    resolvedArtist = string.IsNullOrWhiteSpace(props.Artist)
+                        ? (titleChanged ? c.FriendlyName : (cachedMeta?.Artist ?? c.FriendlyName))
+                        : props.Artist;
+                    resolvedAlbum = string.IsNullOrWhiteSpace(props.AlbumTitle)
+                        ? (titleChanged ? c.FriendlyName : (cachedMeta?.Album ?? c.FriendlyName))
+                        : props.AlbumTitle;
                     lock (_propsCacheLock)
                     {
                         if (_lastPropsByAppId.Count > 12) _lastPropsByAppId.Clear();

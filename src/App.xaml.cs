@@ -176,8 +176,8 @@ public partial class App : Application
 
         AppLog.Enabled = Array.Exists(e.Args, a => string.Equals(a, "--diag", StringComparison.OrdinalIgnoreCase));
 
-        // Software rendering avoids 25-40 MB of D3D/DXGI GPU driver allocations on a tiny taskbar widget
-        // and prevents layered-child D3D glitches inside Windows 11 Taskbar-Attached mode.
+        // Keep WPF in SoftwareOnly mode globally so PulseBar never allocates a D3D/DXGI swapchain
+        // or forces high-refresh/VRR displays out of Hardware DirectFlip; pure-WPF cards animate cleanly.
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
 
         try { SetPreferredAppMode(2); } catch (Exception ex) { AppLog.Write($"SetPreferredAppMode unavailable: {ex.Message}"); }

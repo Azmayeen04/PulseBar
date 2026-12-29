@@ -12,6 +12,7 @@ public sealed class VisualizerCanvas : FrameworkElement
     private readonly DrawingVisual _drawingVisual = new();
     private readonly DispatcherTimer _timer;
     private readonly float[] _bars = new float[64];
+    private readonly float[] _prevBars = new float[64];
     private readonly float[] _peaks = new float[64];
 
     private MediaAudioEngine? _engine;
@@ -46,7 +47,7 @@ public sealed class VisualizerCanvas : FrameworkElement
         _gradientBrush = FrozenGradient(_albumPrimary, _albumSecondary);
         _waveformPen = FrozenPen(_gradientBrush, 2.0);
 
-        _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+        _timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(33) };
         _timer.Tick += OnTick;
     }
 
@@ -196,6 +197,7 @@ public sealed class VisualizerCanvas : FrameworkElement
         double dt = Math.Clamp(nowSec - _lastFrameSec, 0.008, 0.12);
         _lastFrameSec = nowSec;
 
+        bool colorsChanged = false;
         bool usesAlbumColor = _preset.ColorMode != "monochrome" && _preset.ColorMode != "custom";
         if (usesAlbumColor && (_albumPrimary != _targetPrimary || _albumSecondary != _targetSecondary))
         {
@@ -203,11 +205,26 @@ public sealed class VisualizerCanvas : FrameworkElement
             _albumPrimary = ColorsClose(_albumPrimary, _targetPrimary) ? _targetPrimary : LerpColor(_albumPrimary, _targetPrimary, step);
             _albumSecondary = ColorsClose(_albumSecondary, _targetSecondary) ? _targetSecondary : LerpColor(_albumSecondary, _targetSecondary, step);
             RebuildBrushes();
+            colorsChanged = true;
         }
 
         int count = Math.Clamp(_preset.BarCount, 4, _bars.Length);
         _engine.CopySpectrum(_bars, count, _preset.Sensitivity, _preset.Smoothing, dt);
         BassEnergySampled?.Invoke(_engine.LatestBassEnergy);
+
+        // Skip redundant DrawingVisual uploads when bars and palette are visually unchanged (reduces DWM layered redraws)
+        if (!colorsChanged && !_isSilenceThrottled)
+        {
+            float maxDelta = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                float d = Math.Abs(_bars[i] - _prevBars[i]);
+                if (d > maxDelta) maxDelta = d;
+            }
+            if (maxDelta < 0.008f)
+                return;
+        }
+        Array.Copy(_bars, _prevBars, count);
 
         using DrawingContext dc = _drawingVisual.RenderOpen();
         double w = ActualWidth > 0 ? ActualWidth : 68;

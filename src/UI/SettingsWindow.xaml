@@ -322,6 +322,11 @@
             <TextBlock x:Name="FlyoutOpacityLabel" Text="Card Opacity: 48%" />
             <Slider x:Name="FlyoutOpacitySlider" Minimum="15" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnControlChanged" Margin="0,2,0,8" />
 
+            <StackPanel x:Name="FlyoutTintStrengthPanel" Visibility="Collapsed">
+              <TextBlock x:Name="FlyoutTintStrengthLabel" Text="Tint Strength: 60%" />
+              <Slider x:Name="FlyoutTintStrengthSlider" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnControlChanged" Margin="0,2,0,8" />
+            </StackPanel>
+
             <TextBlock x:Name="FlyoutCornerRadiusLabel" Text="Card Corner Radius: 10 px" />
             <Slider x:Name="FlyoutCornerRadiusSlider" Minimum="6" Maximum="20" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnControlChanged" Margin="0,2,0,8" />
 
@@ -346,12 +351,12 @@
             <ComboBox x:Name="ThemeBox" DisplayMemberPath="Label" SelectedValuePath="Id" SelectionChanged="OnControlChanged" />
 
             <TextBlock x:Name="OffsetXLabel" Text="X Offset: 0 px" Margin="0,4,0,0" />
-            <Slider x:Name="OffsetXSlider" Minimum="-300" Maximum="300" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="OnControlChanged" />
+            <Slider x:Name="OffsetXSlider" Minimum="-300" Maximum="300" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnControlChanged" />
 
             <TextBlock x:Name="OffsetYLabel" Text="Y Offset: 0 px" Margin="0,8,0,0" />
             <Slider x:Name="OffsetYSlider" Minimum="-80" Maximum="40" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnControlChanged" />
 
-            <CheckBox x:Name="LockPositionCheck" Content="Lock widget position" Checked="OnControlChanged" Unchecked="OnControlChanged" Margin="0,10,0,0" />
+            <CheckBox x:Name="LockPositionCheck" Content="Lock widget position" Checked="OnLockPositionChanged" Unchecked="OnLockPositionChanged" Margin="0,10,0,0" />
             <CheckBox x:Name="AutoHideCheck" Content="Auto-hide with taskbar" Checked="OnControlChanged" Unchecked="OnControlChanged" />
             <Button Content="Reset Position" Margin="0,12,0,2" Height="30" Click="OnResetPositionClick" />
           </StackPanel>
@@ -541,6 +546,7 @@
             <CheckBox x:Name="SleepPauseCheck" Content="Idle sleep on pause" Checked="OnControlChanged" Unchecked="OnControlChanged" />
             <CheckBox x:Name="SleepSilenceCheck" Content="Silence gate sleep" Checked="OnControlChanged" Unchecked="OnControlChanged" />
             <CheckBox x:Name="HideFullscreenCheck" Content="Hide in fullscreen apps" Checked="OnControlChanged" Unchecked="OnControlChanged" />
+            <TextBlock Text="When unchecked, on-taskbar pills still follow Windows taskbar auto-hide." FontSize="10.5" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap" Margin="22,-4,0,4" />
             <CheckBox x:Name="LowGpuCheck" Content="Flat mode (Low GPU)" Checked="OnControlChanged" Unchecked="OnControlChanged" />
             <CheckBox x:Name="BatteryEcoCheck" Content="Battery Saver eco mode" Checked="OnControlChanged" Unchecked="OnControlChanged" />
           </StackPanel>
@@ -554,7 +560,7 @@
         <Button Content="Export" FontSize="11" Margin="5,0,0,0" Click="OnExportSettingsClick" />
         <Button Content="Import" FontSize="11" Margin="5,0,0,0" Click="OnImportSettingsClick" />
         <Button x:Name="CopyDiagButton" Content="Diagnostics" FontSize="11" Margin="5,0,0,0" Click="OnCopyDiagnosticsClick" />
-        <TextBlock Text="v1.1.0" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0" />
+        <TextBlock Text="v2.0.0" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0" />
       </StackPanel>
       <Button HorizontalAlignment="Right" Content="Reset Defaults" FontSize="11" Click="OnResetDefaultsClick" />
     </Grid>

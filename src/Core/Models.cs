@@ -98,6 +98,7 @@ public sealed record WidgetSettings
     [JsonPropertyName("widgetOpacity")] public double WidgetOpacity { get; init; } = 0.70;
     [JsonPropertyName("flyoutTheme")] public string FlyoutTheme { get; init; } = "translucent";
     [JsonPropertyName("flyoutOpacity")] public double FlyoutOpacity { get; init; } = 0.48;
+    [JsonPropertyName("flyoutTintStrength")] public double FlyoutTintStrength { get; init; } = 0.60;
     [JsonPropertyName("flyoutCornerRadius")] public double FlyoutCornerRadius { get; init; } = 10;
     [JsonPropertyName("flyoutCompact")] public bool FlyoutCompact { get; init; } = false;
     [JsonPropertyName("showFlyoutVolume")] public bool ShowFlyoutVolume { get; init; } = true;

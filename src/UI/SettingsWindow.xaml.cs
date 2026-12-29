@@ -92,9 +92,10 @@ public partial class SettingsWindow : Window
 
         FlyoutThemeBox.ItemsSource = new[]
         {
-            new OptionItem("translucent", "Neutral Glass"),
-            new OptionItem("album-tint", "Album Wash"),
-            new OptionItem("clear-frost", "Crystal Frost"),
+            new OptionItem("translucent", "Translucent Glass"),
+            new OptionItem("album-tint", "Album Tint"),
+            new OptionItem("match-pill", "Match Pill"),
+            new OptionItem("clear-frost", "Clear Frost"),
             new OptionItem("obsidian", "Midnight Solid"),
         };
 
@@ -238,12 +239,14 @@ public partial class SettingsWindow : Window
             "acrylic" => "album-tint",
             "solid" => "obsidian",
             "auto" => "translucent",
-            "album-tint" or "clear-frost" or "obsidian" or "translucent" => _settings.FlyoutTheme,
+            "album-tint" or "clear-frost" or "obsidian" or "translucent" or "match-pill" => _settings.FlyoutTheme,
             _ => "translucent",
         };
         FlyoutThemeBox.SelectedValue = normalizedFlyoutTheme;
         FlyoutOpacitySlider.Value = Math.Clamp(Math.Round((_settings.FlyoutOpacity <= 0 ? 0.48 : _settings.FlyoutOpacity) * 100), 15, 100);
+        FlyoutTintStrengthSlider.Value = Math.Clamp(Math.Round((double.IsFinite(_settings.FlyoutTintStrength) ? _settings.FlyoutTintStrength : 0.60) * 100), 0, 100);
         FlyoutCornerRadiusSlider.Value = Math.Clamp(Math.Round(_settings.FlyoutCornerRadius <= 0 ? 10 : _settings.FlyoutCornerRadius), 6, 20);
+        UpdateTintStrengthVisibility();
         FlyoutCompactCheck.IsChecked = _settings.FlyoutCompact;
         ShowFlyoutVolumeCheck.IsChecked = _settings.ShowFlyoutVolume;
         ShowFlyoutOutputCheck.IsChecked = _settings.ShowFlyoutOutput;
@@ -264,6 +267,7 @@ public partial class SettingsWindow : Window
         ShowTaskbarProgressCheck.IsChecked = _settings.ShowTaskbarProgress;
         HideWhenNoMediaCheck.IsChecked = _settings.HideWhenNoMedia;
         LockPositionCheck.IsChecked = _settings.LockPosition;
+        UpdatePositionControlsEnabled();
         AutoHideCheck.IsChecked = _settings.AutoHideWithTaskbar;
         AutoStartCheck.IsChecked = MainWindow.IsAutoStartEnabled();
 
@@ -300,6 +304,11 @@ public partial class SettingsWindow : Window
         _loading = true;
         _settings = updated;
         DockSlotBox.SelectedValue = updated.DockSlot;
+        OffsetXSlider.Value = updated.OffsetX;
+        OffsetYSlider.Value = updated.OffsetY;
+        LockPositionCheck.IsChecked = updated.LockPosition;
+        UpdatePositionControlsEnabled();
+        UpdateLabels();
         _loading = false;
     }
 
@@ -588,6 +597,7 @@ public partial class SettingsWindow : Window
         WidgetWidthLabel.Text = $"Widget Max Width: {WidgetWidthSlider.Value:F0} px";
         FontScaleLabel.Text = $"Text & Button Size: {FontScaleSlider.Value:F0}%";
         FlyoutOpacityLabel.Text = $"Card Opacity: {FlyoutOpacitySlider.Value:F0}%";
+        FlyoutTintStrengthLabel.Text = $"Tint Strength: {FlyoutTintStrengthSlider.Value:F0}%";
         FlyoutCornerRadiusLabel.Text = $"Card Corner Radius: {FlyoutCornerRadiusSlider.Value:F0} px";
         OffsetXLabel.Text = $"X Offset: {OffsetXSlider.Value:F0} px";
         OffsetYLabel.Text = $"Y Offset: {OffsetYSlider.Value:F0} px";
@@ -597,6 +607,15 @@ public partial class SettingsWindow : Window
         CornerRadiusLabel.Text = $"Corner Radius: {CornerRadiusSlider.Value:F1} px";
         SensitivityLabel.Text = $"Sensitivity: {SensitivitySlider.Value:F2}x";
         SmoothingLabel.Text = $"Smoothing: {SmoothingSlider.Value:F2}";
+        UpdateTintStrengthVisibility();
+    }
+
+    private void UpdateTintStrengthVisibility()
+    {
+        string ft = FlyoutThemeBox.SelectedValue as string ?? _settings.FlyoutTheme;
+        string aes = AestheticBox.SelectedValue as string ?? _settings.Aesthetic;
+        bool show = ft == "album-tint" || (ft == "match-pill" && aes == "fluent-mica");
+        FlyoutTintStrengthPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnPresetSelected(object sender, EventArgs e)
@@ -713,9 +732,10 @@ public partial class SettingsWindow : Window
         if (wasLight != nowLight)
             ApplyWindowTheme(nowLight);
 
+        bool locked = _settings.LockPosition;
         string prevSlot = _settings.DockSlot;
-        string slot = DockSlotBox.SelectedValue as string ?? _settings.DockSlot;
-        bool switchedFromManual = prevSlot == "manual" && slot != "manual";
+        string slot = locked ? prevSlot : (DockSlotBox.SelectedValue as string ?? _settings.DockSlot);
+        bool switchedFromManual = !locked && prevSlot == "manual" && slot != "manual";
         bool showText = ShowTextCheck.IsChecked == true;
         ScrollTextCheck.IsEnabled = showText;
 
@@ -727,13 +747,14 @@ public partial class SettingsWindow : Window
             FontScale = Math.Clamp(FontScaleSlider.Value / 100.0, 0.85, 1.45),
             FlyoutTheme = FlyoutThemeBox.SelectedValue as string ?? _settings.FlyoutTheme,
             FlyoutOpacity = Math.Clamp(FlyoutOpacitySlider.Value / 100.0, 0.15, 1.0),
+            FlyoutTintStrength = Math.Clamp(FlyoutTintStrengthSlider.Value / 100.0, 0.0, 1.0),
             FlyoutCornerRadius = Math.Clamp(FlyoutCornerRadiusSlider.Value, 6.0, 20.0),
             FlyoutCompact = FlyoutCompactCheck.IsChecked == true,
             ShowFlyoutVolume = ShowFlyoutVolumeCheck.IsChecked == true,
             ShowFlyoutOutput = ShowFlyoutOutputCheck.IsChecked == true,
             DockSlot = slot,
-            DockMode = slot == "above-taskbar" ? "above-taskbar" : "on-taskbar",
-            TargetMonitor = TargetMonitorBox.SelectedValue as string ?? _settings.TargetMonitor,
+            DockMode = locked ? _settings.DockMode : (slot == "above-taskbar" ? "above-taskbar" : "on-taskbar"),
+            TargetMonitor = locked ? _settings.TargetMonitor : (TargetMonitorBox.SelectedValue as string ?? _settings.TargetMonitor),
             TaskbarHostMode = HostModeBox.SelectedValue as string ?? _settings.TaskbarHostMode,
             CustomLeft = switchedFromManual ? null : _settings.CustomLeft,
             CustomTop = switchedFromManual ? null : _settings.CustomTop,
@@ -742,15 +763,15 @@ public partial class SettingsWindow : Window
             ScrollAction = ScrollActionBox.SelectedValue as string ?? _settings.ScrollAction,
             RightClickAction = RightClickActionBox.SelectedValue as string ?? _settings.RightClickAction,
             DoubleClickAction = DoubleClickActionBox.SelectedValue as string ?? _settings.DoubleClickAction,
-            OffsetX = OffsetXSlider.Value,
-            OffsetY = OffsetYSlider.Value,
+            OffsetX = locked ? _settings.OffsetX : OffsetXSlider.Value,
+            OffsetY = locked ? _settings.OffsetY : OffsetYSlider.Value,
             ShowTrackText = showText,
             ScrollLongTitles = ScrollTextCheck.IsChecked == true,
             ShowControlsInline = ShowInlineCheck.IsChecked == true,
             BeatEdgeGlow = BeatEdgeGlowCheck.IsChecked == true,
             ShowTaskbarProgress = ShowTaskbarProgressCheck.IsChecked == true,
             HideWhenNoMedia = HideWhenNoMediaCheck.IsChecked == true,
-            LockPosition = LockPositionCheck.IsChecked == true,
+            LockPosition = locked,
             AutoHideWithTaskbar = AutoHideCheck.IsChecked == true,
             FilterMode = FilterBox.SelectedValue as string ?? _settings.FilterMode,
             TrayMenu = new TrayMenuConfig
@@ -774,6 +795,24 @@ public partial class SettingsWindow : Window
             }
         };
 
+        _onApply(_settings, _presets);
+    }
+
+    private void UpdatePositionControlsEnabled()
+    {
+        bool unlocked = LockPositionCheck.IsChecked != true;
+        DockSlotBox.IsEnabled = unlocked;
+        TargetMonitorBox.IsEnabled = unlocked;
+        OffsetXSlider.IsEnabled = unlocked;
+        OffsetYSlider.IsEnabled = unlocked;
+    }
+
+    private void OnLockPositionChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool locked = LockPositionCheck.IsChecked == true;
+        UpdatePositionControlsEnabled();
+        _settings = _settings with { LockPosition = locked };
         _onApply(_settings, _presets);
     }
 
@@ -808,6 +847,7 @@ public partial class SettingsWindow : Window
             OffsetX = 0,
             OffsetY = 0
         };
+        UpdatePositionControlsEnabled();
         UpdateLabels();
         _loading = false;
         _onApply(_settings, _presets);
@@ -871,7 +911,7 @@ public partial class SettingsWindow : Window
                 FileName = $"pulsebar-backup-{DateTime.Now:yyyyMMdd}.json",
             };
             if (dlg.ShowDialog(this) != true) return;
-            var bundle = new BackupBundle("1.1.0", _settings, _presets);
+            var bundle = new BackupBundle("2.0.0", _settings, _presets);
             string json = JsonSerializer.Serialize(bundle, BackupWriteJsonOpts);
             File.WriteAllText(dlg.FileName, json);
             MessageBox.Show(this, "Settings and presets exported successfully.", "PulseBar Backup", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -928,7 +968,7 @@ public partial class SettingsWindow : Window
                 "acrylic" => "album-tint",
                 "solid" => "obsidian",
                 "auto" => "translucent",
-                "album-tint" or "clear-frost" or "obsidian" or "translucent" => bundle.Settings.FlyoutTheme!.Trim().ToLowerInvariant(),
+                "album-tint" or "clear-frost" or "obsidian" or "translucent" or "match-pill" => bundle.Settings.FlyoutTheme!.Trim().ToLowerInvariant(),
                 _ => "translucent",
             };
             string activePresetId = _presets.Any(p => p.Id == bundle.Settings.ActivePresetId)
@@ -940,6 +980,9 @@ public partial class SettingsWindow : Window
             double fOpacity = double.IsFinite(bundle.Settings.FlyoutOpacity) && bundle.Settings.FlyoutOpacity > 0
                 ? Math.Clamp(bundle.Settings.FlyoutOpacity, 0.15, 1.0)
                 : 0.48;
+            double fTint = double.IsFinite(bundle.Settings.FlyoutTintStrength)
+                ? Math.Clamp(bundle.Settings.FlyoutTintStrength, 0.0, 1.0)
+                : 0.60;
             double fScale = double.IsFinite(bundle.Settings.FontScale) && bundle.Settings.FontScale > 0
                 ? Math.Clamp(bundle.Settings.FontScale, 0.85, 1.45)
                 : 1.0;
@@ -957,6 +1000,7 @@ public partial class SettingsWindow : Window
                 FlyoutTheme = importedTheme,
                 WidgetOpacity = wOpacity,
                 FlyoutOpacity = fOpacity,
+                FlyoutTintStrength = fTint,
                 FontScale = fScale,
                 WidgetMaxWidth = maxW,
                 FlyoutCornerRadius = flyoutR,

@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace PulseBar;
@@ -15,29 +16,6 @@ namespace PulseBar;
 public partial class FlyoutWindow : Window
 {
     private const int GWL_HWNDPARENT = -8;
-    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-    private const int DWMWCP_ROUND = 2;
-    private const int WCA_ACCENT_POLICY = 19;
-    private const int ACCENT_DISABLED = 0;
-    private const int ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct AccentPolicy
-    {
-        public int AccentState;
-        public int AccentFlags;
-        public uint GradientColor;
-        public int AnimationId;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WindowCompositionAttributeData
-    {
-        public int Attribute;
-        public IntPtr Data;
-        public int SizeOfData;
-    }
-
     private const uint MONITOR_DEFAULTTONEAREST = 2;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -64,6 +42,9 @@ public partial class FlyoutWindow : Window
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
     private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 
@@ -71,16 +52,7 @@ public partial class FlyoutWindow : Window
     private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
 
     [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    private static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     private readonly Func<Task> _onPrev;
     private readonly Func<Task> _onPlayPause;
@@ -108,8 +80,6 @@ public partial class FlyoutWindow : Window
     private IntPtr _ownerTrayHwnd;
     private string? _lastThemeKey;
     private bool _isLightTheme;
-    private bool _blurRequested;
-    private Color _blurTintColor = Color.FromArgb(122, 18, 19, 22);
     private bool _updatingVolumeUi;
     private int _volPollTicks;
     private int _volRefreshPending;
@@ -126,6 +96,7 @@ public partial class FlyoutWindow : Window
     private bool _showVolume = true;
     private bool _showOutput = true;
     private bool _compactMode;
+    private bool _lowGpuFlat;
     private double _cornerRadius = 10.0;
     private double _dpiScaleX = 1.0;
     private double _dpiScaleY = 1.0;
@@ -177,11 +148,7 @@ public partial class FlyoutWindow : Window
             }
         };
 
-        SourceInitialized += (_, _) =>
-        {
-            UpdateDpi();
-            ApplyWindowBackdrop(_blurRequested, _blurTintColor);
-        };
+        SourceInitialized += (_, _) => UpdateDpi();
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
@@ -189,7 +156,7 @@ public partial class FlyoutWindow : Window
                 HideFlyout();
                 e.Handled = true;
             }
-            else if (e.Key == Key.Space && _hasTrack)
+            else if (e.Key == Key.Space && _hasTrack && !e.IsRepeat)
             {
                 _ = _onPlayPause();
                 e.Handled = true;
@@ -257,14 +224,32 @@ public partial class FlyoutWindow : Window
 
     private string _lastOutputDevice = "Default Audio";
 
-    private static string NormalizeFlyoutTheme(string? raw) => raw switch
+    private static string ResolveEffectiveFlyoutTheme(string? raw, string aesthetic, out bool accentBottomEdge)
     {
-        "acrylic" => "album-tint",
-        "solid" => "obsidian",
-        "auto" => "translucent",
-        "album-tint" or "clear-frost" or "obsidian" or "translucent" => raw,
-        _ => "translucent",
-    };
+        accentBottomEdge = false;
+        string normalized = (raw ?? "translucent").Trim().ToLowerInvariant();
+        if (normalized == "match-pill")
+        {
+            switch ((aesthetic ?? "").Trim().ToLowerInvariant())
+            {
+                case "obsidian-glass": return "obsidian";
+                case "fluent-mica": return "album-tint";
+                case "borderless": return "clear-frost";
+                case "ambient-strip":
+                    accentBottomEdge = true;
+                    return "translucent";
+                default: return "translucent";
+            }
+        }
+        return normalized switch
+        {
+            "acrylic" => "album-tint",
+            "solid" => "obsidian",
+            "auto" => "translucent",
+            "album-tint" or "clear-frost" or "obsidian" or "translucent" => normalized,
+            _ => "translucent",
+        };
+    }
 
     private static Color MixColor(Color a, Color b, double amount)
     {
@@ -287,16 +272,18 @@ public partial class FlyoutWindow : Window
         double cornerRadius = 10.0,
         bool compact = false,
         bool showVolume = true,
-        bool showOutput = true)
+        bool showOutput = true,
+        double tintStrength = 0.60)
     {
         double clamped = Math.Clamp(flyoutOpacity, 0.15, 1.0);
+        double clampedTint = Math.Clamp(double.IsFinite(tintStrength) ? tintStrength : 0.60, 0.0, 1.0);
         double fs = Math.Clamp(fontScale <= 0 ? 1.0 : fontScale, 0.85, 1.45);
         double rad = Math.Clamp(cornerRadius <= 0 ? 10.0 : cornerRadius, 6.0, 20.0);
-        string theme = NormalizeFlyoutTheme(flyoutTheme);
+        string theme = ResolveEffectiveFlyoutTheme(flyoutTheme, aesthetic, out bool accentBottomEdge);
         Color accent = accentColor ?? Color.FromRgb(59, 130, 246);
         Color secondary = secondaryColor ?? Color.FromRgb(56, 189, 248);
-        string tintKey = theme == "album-tint"
-            ? $"{accent.R},{accent.G},{accent.B}|{secondary.R},{secondary.G},{secondary.B}"
+        string tintKey = theme == "album-tint" || accentBottomEdge
+            ? $"{accent.R},{accent.G},{accent.B}|{secondary.R},{secondary.G},{secondary.B}|{clampedTint:F2}|{accentBottomEdge}"
             : "-";
         string key = $"{isLight}|{theme}|{clamped:F2}|{aesthetic}|{lowGpuFlat}|{fs:F2}|{tintKey}|{rad:F0}|{compact}|{showVolume}|{showOutput}";
         if (string.Equals(key, _lastThemeKey, StringComparison.Ordinal))
@@ -306,125 +293,108 @@ public partial class FlyoutWindow : Window
         _fontScale = fs;
         _cornerRadius = rad;
         _compactMode = compact;
+        _lowGpuFlat = lowGpuFlat;
         _showVolume = showVolume;
         _showOutput = showOutput;
 
-        double artSize = Math.Round((compact ? 42.0 : 52.0) * fs);
-        double sideBtn = Math.Round((compact ? 34.0 : 40.0) * fs);
-        double playBtn = Math.Round((compact ? 36.0 : 42.0) * fs);
-        double topBtn = Math.Round((compact ? 26.0 : 30.0) * fs);
-        double muteBtn = Math.Round((compact ? 24.0 : 28.0) * fs);
-        double pad = Math.Round((compact ? 10.0 : 14.0) * fs);
+        double artSize = Math.Round((compact ? 36.0 : 52.0) * fs);
+        double sideBtn = Math.Round((compact ? 28.0 : 40.0) * fs);
+        double playBtn = Math.Round((compact ? 32.0 : 42.0) * fs);
+        double topBtn = Math.Round((compact ? 24.0 : 30.0) * fs);
+        double muteBtn = Math.Round((compact ? 22.0 : 28.0) * fs);
+        double pad = Math.Round((compact ? 8.0 : 14.0) * fs);
 
-        FlyoutCard.Width = Math.Round((compact ? 292.0 : 320.0) * fs);
+        FlyoutCard.Width = Math.Round((compact ? 266.0 : 320.0) * fs);
         FlyoutCard.Padding = new Thickness(pad);
         FlyoutCard.CornerRadius = new CornerRadius(Math.Round(_cornerRadius));
+        FlyoutCard.BorderThickness = accentBottomEdge ? new Thickness(0, 0, 0, 2) : new Thickness(0);
+        FlyoutMetaRow.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        FlyoutTextStack.Margin = new Thickness(Math.Round((compact ? 8.0 : 11.0) * fs), 0, 4, 0);
+        FlyoutProgressSection.Margin = new Thickness(0, Math.Round((compact ? 7.0 : 12.0) * fs), 0, 0);
+        FlyoutTransportRow.Margin = new Thickness(0, Math.Round((compact ? 3.0 : 6.0) * fs), 0, 0);
+        FlyoutVolumeRow.Margin = new Thickness(0, Math.Round((compact ? 4.0 : 7.0) * fs), 0, 0);
+        FlyoutOutputBtn.Margin = new Thickness(0, Math.Round((compact ? 3.0 : 6.0) * fs), 0, 0);
         FlyoutOutputBtn.Visibility = _showOutput ? Visibility.Visible : Visibility.Collapsed;
         if (!_showVolume)
             FlyoutVolumeRow.Visibility = Visibility.Collapsed;
-        double artRadius = Math.Round((compact ? 7.0 : 9.0) * fs);
+        double artRadius = Math.Round((compact ? 6.0 : 9.0) * fs);
         FlyoutArtBorder.Width = artSize;
         FlyoutArtBorder.Height = artSize;
         FlyoutArtBorder.CornerRadius = new CornerRadius(artRadius);
         FlyoutArtRect.RadiusX = Math.Max(0, artRadius - 1.0);
         FlyoutArtRect.RadiusY = Math.Max(0, artRadius - 1.0);
 
-        FlyoutTitle.FontSize = 13.5 * fs;
-        FlyoutArtist.FontSize = 11.5 * fs;
+        FlyoutTitle.FontSize = (compact ? 12.0 : 13.5) * fs;
+        FlyoutArtist.FontSize = (compact ? 10.5 : 11.5) * fs;
         FlyoutMeta.FontSize = 10.5 * fs;
-        FlyoutElapsedText.FontSize = 10.0 * fs;
-        FlyoutDurationText.FontSize = 10.0 * fs;
+        FlyoutElapsedText.FontSize = (compact ? 9.5 : 10.0) * fs;
+        FlyoutDurationText.FontSize = (compact ? 9.5 : 10.0) * fs;
         FlyoutLiveText.FontSize = 9.5 * fs;
 
-        FlyoutProgressHitArea.Height = Math.Round(18.0 * fs);
-        FlyoutProgressTrack.Height = Math.Round(5.0 * fs);
-        FlyoutProgressTrack.CornerRadius = new CornerRadius(Math.Round(2.5 * fs));
-        FlyoutProgressFill.Height = Math.Round(5.0 * fs);
-        FlyoutProgressFill.CornerRadius = new CornerRadius(Math.Round(2.5 * fs));
-        FlyoutArtFallbackGlyph.FontSize = Math.Round(22.0 * fs);
+        FlyoutProgressHitArea.Height = Math.Round((compact ? 14.0 : 18.0) * fs);
+        double trackH = Math.Round((compact ? 3.0 : 5.0) * fs);
+        FlyoutProgressTrack.Height = trackH;
+        FlyoutProgressTrack.CornerRadius = new CornerRadius(trackH * 0.5);
+        FlyoutProgressFill.Height = trackH;
+        FlyoutProgressFill.CornerRadius = new CornerRadius(trackH * 0.5);
+        FlyoutArtFallbackGlyph.FontSize = Math.Round((compact ? 16.0 : 22.0) * fs);
 
         FlyoutPrevBtn.Width = sideBtn;
         FlyoutPrevBtn.Height = sideBtn;
-        FlyoutPrevBtn.FontSize = 13.5 * fs;
+        FlyoutPrevBtn.FontSize = (compact ? 11.5 : 13.5) * fs;
         FlyoutNextBtn.Width = sideBtn;
         FlyoutNextBtn.Height = sideBtn;
-        FlyoutNextBtn.FontSize = 13.5 * fs;
+        FlyoutNextBtn.FontSize = (compact ? 11.5 : 13.5) * fs;
 
         FlyoutPlayBtn.Width = playBtn;
         FlyoutPlayBtn.Height = playBtn;
-        FlyoutPlayBtn.FontSize = 14.5 * fs;
+        FlyoutPlayBtn.FontSize = (compact ? 12.5 : 14.5) * fs;
         FlyoutPlayBtn.Tag = new CornerRadius(playBtn * 0.5);
 
         FlyoutSwitchBtn.Width = topBtn;
         FlyoutSwitchBtn.Height = topBtn;
-        FlyoutSwitchBtn.FontSize = 12.0 * fs;
+        FlyoutSwitchBtn.FontSize = (compact ? 10.5 : 12.0) * fs;
         FlyoutSettingsBtn.Width = topBtn;
         FlyoutSettingsBtn.Height = topBtn;
-        FlyoutSettingsBtn.FontSize = 13.0 * fs;
+        FlyoutSettingsBtn.FontSize = (compact ? 11.5 : 13.0) * fs;
 
         FlyoutMuteBtn.Width = muteBtn;
         FlyoutMuteBtn.Height = muteBtn;
-        FlyoutMuteBtn.FontSize = 12.5 * fs;
-        FlyoutVolAppLabel.FontSize = 10.0 * fs;
-        FlyoutVolAppLabel.MaxWidth = Math.Round(72.0 * fs);
-        FlyoutVolumePctText.FontSize = 10.0 * fs;
+        FlyoutMuteBtn.FontSize = (compact ? 11.0 : 12.5) * fs;
+        FlyoutVolAppLabel.FontSize = (compact ? 9.5 : 10.0) * fs;
+        FlyoutVolAppLabel.MaxWidth = Math.Round((compact ? 56.0 : 72.0) * fs);
+        FlyoutVolumePctText.FontSize = (compact ? 9.5 : 10.0) * fs;
         FlyoutVolumePctText.MinWidth = Math.Round(32.0 * fs);
 
         foreach (UIElement child in FlyoutSessionsPanel.Children)
         {
             if (child is Button chip)
-                chip.FontSize = 10.5 * fs;
+            {
+                chip.FontSize = (compact ? 9.5 : 10.5) * fs;
+                chip.Padding = compact ? new Thickness(7, 2, 7, 2) : new Thickness(9, 4, 9, 4);
+            }
         }
 
-        byte alpha;
-        Color baseDark = Color.FromRgb(18, 19, 22);
-        Color baseLight = Color.FromRgb(250, 250, 252);
+        Color baseDark = Color.FromRgb(16, 18, 24);
+        Color baseLight = Color.FromRgb(248, 250, 252);
         bool fullSolid = clamped >= 0.995;
-        bool wantBlur = !lowGpuFlat && theme != "obsidian" && !fullSolid;
+        byte alpha = fullSolid ? (byte)255 : (byte)Math.Round(clamped * 255);
 
-        Color tintBase;
+        Brush cardBgBrush;
+        Color borderColor = Colors.Transparent;
         if (theme == "obsidian")
         {
-            wantBlur = false;
-            alpha = 255;
-            tintBase = isLight ? Color.FromRgb(255, 255, 255) : Color.FromRgb(6, 6, 8);
-        }
-        else if (theme == "clear-frost")
-        {
-            tintBase = isLight ? Color.FromRgb(236, 243, 252) : Color.FromRgb(22, 26, 36);
-            alpha = fullSolid
-                ? (byte)255
-                : (byte)Math.Round(Math.Clamp(clamped * (isLight ? 0.24 : 0.22), 0.08, 0.46) * 255);
+            Color solidBase = isLight ? Color.FromRgb(255, 255, 255) : Color.FromRgb(8, 9, 12);
+            cardBgBrush = FrozenBrush(solidBase);
         }
         else if (theme == "album-tint")
         {
-            Color targetBase = isLight ? Color.FromRgb(248, 249, 252) : Color.FromRgb(14, 15, 20);
-            tintBase = MixColor(targetBase, accent, isLight ? 0.24 : 0.36);
-            alpha = fullSolid
-                ? (byte)255
-                : (byte)Math.Round(Math.Clamp(Math.Max(clamped, 0.42), 0.28, 0.94) * 255);
-        }
-        else
-        {
-            // Default: Neutral Glass (balanced smoked Windows 11 glass)
-            tintBase = isLight ? baseLight : baseDark;
-            alpha = fullSolid ? (byte)255 : (byte)Math.Round(clamped * 255);
-        }
-
-        _blurRequested = wantBlur;
-        _blurTintColor = Color.FromArgb(alpha, tintBase.R, tintBase.G, tintBase.B);
-        bool blurApplied = ApplyWindowBackdrop(wantBlur, _blurTintColor);
-
-        Brush cardBgBrush;
-        Color borderColor;
-        if (theme == "album-tint")
-        {
-            Color endBase = isLight ? Color.FromRgb(248, 249, 252) : Color.FromRgb(12, 13, 18);
-            Color topTint = MixColor(endBase, accent, isLight ? 0.34 : 0.56);
-            Color midTint = MixColor(endBase, secondary, isLight ? 0.22 : 0.36);
-            byte topA = blurApplied ? (byte)Math.Round(Math.Clamp(clamped * 0.68, 0.34, 0.62) * 255) : (byte)242;
-            byte midA = blurApplied ? (byte)Math.Round(Math.Clamp(clamped * 0.38, 0.18, 0.38) * 255) : (byte)244;
-            byte endA = blurApplied ? (byte)Math.Round(Math.Clamp(clamped * 0.24, 0.10, 0.26) * 255) : (byte)248;
+            Color endBase = isLight ? Color.FromRgb(246, 248, 252) : Color.FromRgb(12, 14, 20);
+            Color topTint = MixColor(endBase, accent, (isLight ? 0.42 : 0.72) * clampedTint);
+            Color midTint = MixColor(endBase, secondary, (isLight ? 0.24 : 0.44) * clampedTint);
+            byte topA = fullSolid ? (byte)255 : (byte)Math.Round(Math.Clamp(clamped * (0.65 + 0.35 * clampedTint), 0.15, 1.0) * 255);
+            byte midA = fullSolid ? (byte)255 : (byte)Math.Round(Math.Clamp(clamped * (0.58 + 0.30 * clampedTint), 0.13, 1.0) * 255);
+            byte endA = fullSolid ? (byte)255 : alpha;
             var grad = new LinearGradientBrush
             {
                 StartPoint = new Point(0, 0),
@@ -435,55 +405,37 @@ public partial class FlyoutWindow : Window
             grad.GradientStops.Add(new GradientStop(Color.FromArgb(endA, endBase.R, endBase.G, endBase.B), 1.0));
             grad.Freeze();
             cardBgBrush = grad;
-            borderColor = Color.FromArgb(isLight ? (byte)108 : (byte)128, accent.R, accent.G, accent.B);
-        }
-        else if (theme == "obsidian")
-        {
-            cardBgBrush = FrozenBrush(tintBase);
-            borderColor = isLight
-                ? Color.FromArgb(46, 15, 23, 42)
-                : Color.FromArgb(42, 255, 255, 255);
         }
         else if (theme == "clear-frost")
         {
+            Color frostHi = isLight ? Color.FromRgb(255, 255, 255) : Color.FromRgb(205, 220, 245);
+            Color frostLo = isLight ? Color.FromRgb(224, 234, 248) : Color.FromRgb(24, 30, 44);
+            byte hiA = fullSolid ? (byte)255 : (byte)Math.Round(Math.Clamp(clamped * (isLight ? 0.96 : 0.52), 0.12, 0.96) * 255);
+            byte loA = fullSolid ? (byte)255 : (byte)Math.Round(Math.Clamp(clamped * (isLight ? 0.88 : 0.72), 0.10, 0.92) * 255);
             var frostGrad = new LinearGradientBrush
             {
                 StartPoint = new Point(0, 0),
                 EndPoint = new Point(1, 1),
             };
-            if (blurApplied)
-            {
-                frostGrad.GradientStops.Add(new GradientStop(Color.FromArgb(isLight ? (byte)76 : (byte)46, 255, 255, 255), 0.0));
-                frostGrad.GradientStops.Add(new GradientStop(Color.FromArgb(isLight ? (byte)18 : (byte)16, tintBase.R, tintBase.G, tintBase.B), 1.0));
-            }
-            else
-            {
-                frostGrad.GradientStops.Add(new GradientStop(Color.FromArgb(isLight ? (byte)196 : (byte)172, 255, 255, 255), 0.0));
-                frostGrad.GradientStops.Add(new GradientStop(Color.FromArgb(Math.Max(alpha, (byte)155), tintBase.R, tintBase.G, tintBase.B), 1.0));
-            }
+            frostGrad.GradientStops.Add(new GradientStop(Color.FromArgb(hiA, frostHi.R, frostHi.G, frostHi.B), 0.0));
+            frostGrad.GradientStops.Add(new GradientStop(Color.FromArgb(loA, frostLo.R, frostLo.G, frostLo.B), 1.0));
             frostGrad.Freeze();
             cardBgBrush = frostGrad;
-            borderColor = isLight
-                ? Color.FromArgb(232, 255, 255, 255)
-                : Color.FromArgb(116, 255, 255, 255);
         }
         else
         {
-            // When DWM AcrylicBlurBehind handles tint+opacity via GradientColor, keep Card surface near-transparent for hit-testing so tints never double
-            var cardBg = blurApplied
-                ? Color.FromArgb(4, tintBase.R, tintBase.G, tintBase.B)
-                : Color.FromArgb(Math.Max(alpha, (byte)216), tintBase.R, tintBase.G, tintBase.B);
-            cardBgBrush = FrozenBrush(cardBg);
-            borderColor = isLight
-                ? Color.FromArgb(46, 15, 23, 42)
-                : Color.FromArgb(wantBlur ? (byte)64 : (byte)48, 255, 255, 255);
+            // Translucent Glass: pure WPF alpha responds smoothly and accurately across the full 15-100% slider range
+            Color tintBase = isLight ? baseLight : baseDark;
+            cardBgBrush = FrozenBrush(Color.FromArgb(alpha, tintBase.R, tintBase.G, tintBase.B));
+            if (accentBottomEdge)
+                borderColor = Color.FromArgb(235, accent.R, accent.G, accent.B);
         }
 
         FlyoutCard.Background = cardBgBrush;
         FlyoutCard.BorderBrush = FrozenBrush(borderColor);
         var titleBrush = FrozenBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(248, 250, 252));
-        var artistBrush = FrozenBrush(isLight ? Color.FromRgb(51, 65, 85) : Color.FromRgb(212, 216, 222));
-        var metaBrush = FrozenBrush(isLight ? Color.FromRgb(71, 85, 105) : Color.FromRgb(156, 163, 175));
+        var artistBrush = FrozenBrush(isLight ? Color.FromRgb(30, 41, 59) : Color.FromRgb(221, 226, 234));
+        var metaBrush = FrozenBrush(isLight ? Color.FromRgb(71, 85, 105) : Color.FromRgb(184, 192, 204));
         FlyoutTitle.Foreground = titleBrush;
         FlyoutArtist.Foreground = artistBrush;
         FlyoutMeta.Foreground = metaBrush;
@@ -496,17 +448,16 @@ public partial class FlyoutWindow : Window
         FlyoutMuteBtn.Foreground = titleBrush;
         FlyoutElapsedText.Foreground = metaBrush;
         FlyoutDurationText.Foreground = metaBrush;
-        FlyoutArtBorder.BorderBrush = FrozenBrush(isLight ? Color.FromArgb(26, 15, 23, 42) : Color.FromArgb(36, 255, 255, 255));
         FlyoutVolAppLabel.Foreground = metaBrush;
         FlyoutVolumePctText.Foreground = metaBrush;
         FlyoutOutputIcon.Foreground = metaBrush;
         FlyoutOutputText.Foreground = metaBrush;
-        FlyoutProgressTrack.Background = FrozenBrush(isLight ? Color.FromArgb(38, 15, 23, 42) : Color.FromArgb(40, 255, 255, 255));
-        FlyoutSessionsDivider.Background = FrozenBrush(isLight ? Color.FromArgb(28, 15, 23, 42) : Color.FromArgb(31, 255, 255, 255));
-        Resources["VolTrackBg"] = FrozenBrush(isLight ? Color.FromArgb(42, 15, 23, 42) : Color.FromArgb(56, 255, 255, 255));
+        FlyoutProgressTrack.Background = FrozenBrush(isLight ? Color.FromArgb(48, 15, 23, 42) : Color.FromArgb(56, 255, 255, 255));
+        FlyoutSessionsDivider.Background = FrozenBrush(isLight ? Color.FromArgb(34, 15, 23, 42) : Color.FromArgb(40, 255, 255, 255));
+        Resources["VolTrackBg"] = FrozenBrush(isLight ? Color.FromArgb(52, 15, 23, 42) : Color.FromArgb(68, 255, 255, 255));
         Resources["VolThumbBg"] = FrozenBrush(isLight ? Color.FromRgb(255, 255, 255) : Color.FromRgb(54, 58, 66));
-        Resources["VolThumbBorder"] = FrozenBrush(isLight ? Color.FromArgb(46, 15, 23, 42) : Color.FromArgb(58, 255, 255, 255));
-        Resources["FlyoutHoverBg"] = FrozenBrush(isLight ? Color.FromArgb(30, 15, 23, 42) : Color.FromArgb(44, 255, 255, 255));
+        Resources["VolThumbBorder"] = FrozenBrush(isLight ? Color.FromArgb(58, 15, 23, 42) : Color.FromArgb(72, 255, 255, 255));
+        Resources["FlyoutHoverBg"] = FrozenBrush(isLight ? Color.FromArgb(32, 15, 23, 42) : Color.FromArgb(48, 255, 255, 255));
     }
 
     private static SolidColorBrush FrozenBrush(Color c)
@@ -514,46 +465,6 @@ public partial class FlyoutWindow : Window
         var b = new SolidColorBrush(c);
         b.Freeze();
         return b;
-    }
-
-    private bool ApplyWindowBackdrop(bool enableBlur, Color tintColor)
-    {
-        try
-        {
-            IntPtr hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd == IntPtr.Zero) return false;
-
-            int corner = DWMWCP_ROUND;
-            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
-
-            uint abgr = ((uint)tintColor.A << 24) | ((uint)tintColor.B << 16) | ((uint)tintColor.G << 8) | tintColor.R;
-            var accent = new AccentPolicy
-            {
-                AccentState = enableBlur ? ACCENT_ENABLE_ACRYLICBLURBEHIND : ACCENT_DISABLED,
-                AccentFlags = enableBlur ? 2 : 0,
-                GradientColor = enableBlur ? abgr : 0,
-                AnimationId = 0,
-            };
-            int size = Marshal.SizeOf(accent);
-            IntPtr ptr = Marshal.AllocHGlobal(size);
-            try
-            {
-                Marshal.StructureToPtr(accent, ptr, false);
-                var data = new WindowCompositionAttributeData
-                {
-                    Attribute = WCA_ACCENT_POLICY,
-                    Data = ptr,
-                    SizeOfData = size,
-                };
-                int ok = SetWindowCompositionAttribute(hwnd, ref data);
-                return enableBlur && ok != 0;
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(ptr);
-            }
-        }
-        catch { return false; }
     }
 
     public void UpdateTrack(MediaTrackInfo? track, string filterMode, ImageSource? artSource)
@@ -860,11 +771,31 @@ public partial class FlyoutWindow : Window
             ? Math.Clamp(widgetTop + 48, minY, maxY)
             : Math.Max(minY, widgetTop - cardH - 8);
 
+        if (_lowGpuFlat)
+        {
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1.0;
+            FlyoutSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
+            FlyoutSlideTransform.Y = 0;
+        }
+        else
+        {
+            Opacity = 0.0;
+            FlyoutSlideTransform.Y = placeBelow ? -4.0 : 4.0;
+        }
+
         Show();
         AttachOwnerToTaskbar(trayHwnd);
         _onAfterShow();
 
-        // Re-align once actual measured height (e.g. session chips / volume row) settles without re-raising taskbar over widget
+        if (!_lowGpuFlat)
+        {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(130)) { EasingFunction = ease });
+            FlyoutSlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(placeBelow ? -4.0 : 4.0, 0.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+        }
+
+        // Re-align once actual measured height (e.g. session chips / volume row) settles
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             double settledW = ActualWidth > 40 ? ActualWidth : cardW;
@@ -878,7 +809,6 @@ public partial class FlyoutWindow : Window
                 : Math.Max(minY, widgetTop - settledH - 8);
             if (Math.Abs(nextLeft - Left) > 1.0) Left = nextLeft;
             if (Math.Abs(nextTop - Top) > 1.0) Top = nextTop;
-            _onAfterShow();
             UpdateTimelineUi();
         });
 
@@ -942,11 +872,9 @@ public partial class FlyoutWindow : Window
 
     private void AttachOwnerToTaskbar(IntPtr trayHwnd)
     {
-        if (trayHwnd == IntPtr.Zero) return;
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
-
-        if (_ownerTrayHwnd != trayHwnd)
+        if (trayHwnd != IntPtr.Zero && _ownerTrayHwnd != trayHwnd)
         {
             _ownerTrayHwnd = trayHwnd;
             if (IntPtr.Size == 8)
@@ -954,7 +882,6 @@ public partial class FlyoutWindow : Window
             else
                 SetWindowLong32(hwnd, GWL_HWNDPARENT, trayHwnd.ToInt32());
         }
-
         SetForegroundWindow(hwnd);
     }
 

@@ -39,21 +39,18 @@ jobs:
           $proj = "$root/src/PulseBar.csproj"
           $uninst = "$root/uninstall.bat"
           $license = "$root/LICENSE"
-          $readme = "$root/README.md"
           $rid = "${{ matrix.rid }}"
 
           dotnet publish $proj -c Release -r $rid -p:PulseBarTfm=net10.0-windows10.0.19041.0 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/standard
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item $uninst dist/standard/uninstall.bat
           if (Test-Path $license) { Copy-Item $license dist/standard/LICENSE }
-          if (Test-Path $readme) { Copy-Item $readme dist/standard/README.md }
           Compress-Archive -Path dist/standard/* -DestinationPath "PulseBar-$rid-Standard.zip" -Force
 
           dotnet publish $proj -c Release -r $rid -p:PulseBarTfm=net10.0-windows10.0.19041.0 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/portable
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item $uninst dist/portable/uninstall.bat
           if (Test-Path $license) { Copy-Item $license dist/portable/LICENSE }
-          if (Test-Path $readme) { Copy-Item $readme dist/portable/README.md }
           Compress-Archive -Path dist/portable/* -DestinationPath "PulseBar-$rid-Portable.zip" -Force
 
           Get-FileHash "PulseBar-$rid-Standard.zip", "PulseBar-$rid-Portable.zip" -Algorithm SHA256 |

@@ -7,7 +7,7 @@
         AllowsTransparency="True"
         Background="Transparent"
         Topmost="True"
-        ShowActivated="True"
+        ShowActivated="False"
         ShowInTaskbar="False"
         ResizeMode="NoResize"
         WindowStartupLocation="Manual">
@@ -71,7 +71,7 @@
     </Style>
   </Window.Resources>
 
-  <Border x:Name="MenuCard" Width="248" Margin="0" CornerRadius="10" Padding="6" Background="#02121316" BorderBrush="#38FFFFFF" BorderThickness="1">
+  <Border x:Name="MenuCard" Width="248" Margin="0" CornerRadius="10" Padding="6" Background="#C412141A" BorderThickness="0" SnapsToDevicePixels="True" UseLayoutRounding="True">
     <StackPanel>
       <Border x:Name="MenuHeaderBorder" CornerRadius="7" Padding="9,6" Margin="1,1,1,4" Background="#16FFFFFF">
         <Grid>
@@ -102,8 +102,8 @@
         <Button x:Name="MenuNextBtn" Grid.Column="2" Style="{StaticResource MenuItemBtn}" Height="28" Padding="0" HorizontalContentAlignment="Center" Click="OnNextClick" AutomationProperties.Name="Next track">
           <TextBlock Text="&#xE893;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
         </Button>
-        <Button x:Name="MenuMuteBtn" Grid.Column="3" Style="{StaticResource MenuItemBtn}" Height="28" Padding="0" HorizontalContentAlignment="Center" Click="OnMuteClick" AutomationProperties.Name="Mute or unmute active app">
-          <TextBlock Text="&#xE74F;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Button x:Name="MenuMuteBtn" Grid.Column="3" Style="{StaticResource MenuItemBtn}" Height="28" Padding="0" HorizontalContentAlignment="Center" Click="OnMuteClick" AutomationProperties.Name="Mute active app">
+          <TextBlock x:Name="MenuMuteIcon" Text="&#xE767;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" HorizontalAlignment="Center" VerticalAlignment="Center" />
         </Button>
       </Grid>
 
