@@ -82,6 +82,8 @@ public sealed record HotkeyConfig
     [JsonPropertyName("nextTrack")] public string NextTrack { get; init; } = "";
     [JsonPropertyName("switchSession")] public string SwitchSession { get; init; } = "";
     [JsonPropertyName("toggleWidget")] public string ToggleWidget { get; init; } = "";
+    [JsonPropertyName("prevPreset")] public string PrevPreset { get; init; } = "";
+    [JsonPropertyName("nextPreset")] public string NextPreset { get; init; } = "";
 }
 
 public sealed record SmtcAppRule

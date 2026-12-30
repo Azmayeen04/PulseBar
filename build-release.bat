@@ -31,7 +31,7 @@ set "TFM=net%SDK_MAJOR%.0-windows10.0.19041.0"
 set "RID=win-x64"
 if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "RID=win-arm64"
 if /i "%PROCESSOR_ARCHITEW6432%"=="ARM64" set "RID=win-arm64"
-set "DEFAULT_DIR=%LOCALAPPDATA%\PulseBar"
+set "DEFAULT_DIR=%LOCALAPPDATA%\Programs\PulseBar"
 if not defined LOCALAPPDATA set "DEFAULT_DIR=%USERPROFILE%\AppData\Local\PulseBar"
 
 echo ==================================================
@@ -123,8 +123,10 @@ if /i "%MODE_CHOICE%"=="S" set "MODE_ARGS=--no-self-contained"
 echo.
 echo [*] Restoring packages for %TFM% (%RID%)...
 taskkill /IM PulseBar.exe >nul 2>nul
-timeout /t 1 /nobreak >nul
-tasklist /FI "IMAGENAME eq PulseBar.exe" | find /I "PulseBar.exe" >nul && taskkill /IM PulseBar.exe /F >nul 2>nul
+for /l %%I in (1,1,3) do (
+  tasklist /FI "IMAGENAME eq PulseBar.exe" 2>nul | find /I "PulseBar.exe" >nul && timeout /t 1 /nobreak >nul
+)
+tasklist /FI "IMAGENAME eq PulseBar.exe" 2>nul | find /I "PulseBar.exe" >nul && taskkill /IM PulseBar.exe /F >nul 2>nul
 dotnet restore "src\PulseBar.csproj" -p:PulseBarTfm=%TFM% -r %RID% --disable-build-servers
 if %errorlevel% neq 0 (
   echo [!] Package restore failed.
@@ -142,17 +144,33 @@ if %errorlevel% neq 0 (
 
 dotnet build-server shutdown >nul 2>nul
 if exist "%TARGET_DIR%\PulseBar.ico" del /f /q "%TARGET_DIR%\PulseBar.ico" >nul 2>nul
+if /i not "%MODE_CHOICE%"=="S" (
+  for %%F in (PulseBar.dll PulseBar.pdb PulseBar.deps.json PulseBar.runtimeconfig.json) do (
+    if exist "%TARGET_DIR%\%%F" del /f /q "%TARGET_DIR%\%%F" >nul 2>nul
+  )
+)
 copy /y "uninstall.bat" "%TARGET_DIR%\uninstall.bat" >nul
 if %errorlevel% neq 0 (
   echo [!] Warning: failed to copy uninstall.bat into "%TARGET_DIR%".
 )
-if exist "LICENSE" copy /y "LICENSE" "%TARGET_DIR%\LICENSE" >nul
+if exist "LICENSE" copy /y "LICENSE" "%TARGET_DIR%\PulseBar-LICENSE.txt" >nul
 cd /d "%TEMP%"
 
 echo.
-echo [+] Minimal release ready at: %TARGET_DIR% (PulseBar.exe + uninstall.bat + LICENSE)
+echo [+] Minimal release ready at: %TARGET_DIR% (PulseBar.exe + uninstall.bat + PulseBar-LICENSE.txt)
 echo [*] Portable builds work on any second PC or GitHub Release without installing .NET.
 echo [*] User settings are stored automatically in %%LOCALAPPDATA%%\PulseBar so this folder stays clean.
+set "MAKE_SHORTCUT="
+set /p "MAKE_SHORTCUT=Create a Start Menu shortcut for PulseBar? (Y/N) [Default: N]: "
+if /i "%MAKE_SHORTCUT%"=="Y" (
+  where powershell >nul 2>nul && (
+    powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell;$dir=$env:TARGET_DIR;$lnk=Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\PulseBar.lnk';$s=$ws.CreateShortcut($lnk);$s.TargetPath=Join-Path $dir 'PulseBar.exe';$s.WorkingDirectory=$dir;$s.Description='PulseBar Taskbar Media Visualizer';$s.Save()" >nul 2>nul && (
+      echo [+] Added Start Menu shortcut.
+    ) || (
+      echo [!] Could not create Start Menu shortcut.
+    )
+  )
+)
 set "RUN_NOW="
 set /p "RUN_NOW=Launch PulseBar now? (Y/N): "
 if /i "%RUN_NOW%"=="Y" start "" /D "%TARGET_DIR%" "%TARGET_DIR%\PulseBar.exe"

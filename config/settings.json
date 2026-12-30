@@ -8,12 +8,12 @@
   "flyoutCompact": true,
   "showFlyoutVolume": true,
   "showFlyoutOutput": true,
-  "fontScale": 1.15,
+  "fontScale": 1,
   "widgetMaxWidth": 250,
   "scrollLongTitles": false,
   "scrollAction": "switch-session",
   "rightClickAction": "menu",
-  "doubleClickAction": "off",
+  "doubleClickAction": "open-app",
   "dockMode": "on-taskbar",
   "dockSlot": "auto",
   "targetMonitor": "primary",
@@ -21,13 +21,13 @@
   "autoHideWithTaskbar": true,
   "filterMode": "all",
   "activePresetId": "mirror-equalizer",
-  "taskbarTheme": "dark",
+  "taskbarTheme": "auto",
   "taskbarAlignment": "center",
   "showTrackText": true,
   "showControlsInline": true,
   "beatEdgeGlow": false,
-  "showTaskbarProgress": false,
-  "hideWhenNoMedia": true,
+  "showTaskbarProgress": true,
+  "hideWhenNoMedia": false,
   "lockPosition": false,
   "releaseOutputPath": "%LOCALAPPDATA%\\PulseBar",
   "trayMenu": {
@@ -37,14 +37,16 @@
     "showAutoStart": false,
     "showResetPosition": false,
     "showPreset": true,
-    "showCopyTrack": true
+    "showCopyTrack": false
   },
   "hotkeys": {
     "toggleFlyout": "",
     "playPause": "",
     "nextTrack": "",
     "switchSession": "",
-    "toggleWidget": ""
+    "toggleWidget": "",
+    "prevPreset": "",
+    "nextPreset": ""
   },
   "appRules": [
     {
@@ -82,9 +84,9 @@
     "targetFps": 30,
     "sleepOnPause": true,
     "sleepOnSilence": true,
-    "hideOnFullscreen": true,
-    "lowGpuFlatMode": true,
-    "batterySaverEco": true,
+    "hideOnFullscreen": false,
+    "lowGpuFlatMode": false,
+    "batterySaverEco": false,
     "maxArtDecodePx": 64
   }
 }

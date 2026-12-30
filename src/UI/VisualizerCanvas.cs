@@ -62,6 +62,7 @@ public sealed class VisualizerCanvas : FrameworkElement
         _isLightTheme = isLightTheme;
         ApplyPowerTimer();
         RebuildBrushes();
+        Array.Clear(_prevBars);
         if (_externalSleep || _isHostHidden || (!_isPlaying && _perf.SleepOnPause))
         {
             _timer.Stop();
@@ -69,6 +70,7 @@ public sealed class VisualizerCanvas : FrameworkElement
         }
         else if (!_timer.IsEnabled)
         {
+            _lastFrameSec = _frameWatch.Elapsed.TotalSeconds;
             _timer.Start();
         }
     }
@@ -100,12 +102,14 @@ public sealed class VisualizerCanvas : FrameworkElement
         {
             _timer.Stop();
             Array.Clear(_bars);
+            Array.Clear(_prevBars);
             Array.Clear(_peaks);
             Array.Clear(_peakHoldSec);
             DrawDormant();
         }
         else if (!_isHostHidden && (_isPlaying || !_perf.SleepOnPause) && !_timer.IsEnabled)
         {
+            _lastFrameSec = _frameWatch.Elapsed.TotalSeconds;
             _timer.Start();
         }
     }
@@ -129,6 +133,7 @@ public sealed class VisualizerCanvas : FrameworkElement
             RebuildBrushes();
             _timer.Stop();
             Array.Clear(_bars);
+            Array.Clear(_prevBars);
             Array.Clear(_peaks);
             Array.Clear(_peakHoldSec);
             DrawDormant();
@@ -136,6 +141,8 @@ public sealed class VisualizerCanvas : FrameworkElement
         else if (!_isHostHidden && !_timer.IsEnabled)
         {
             RebuildBrushes();
+            Array.Clear(_prevBars);
+            _lastFrameSec = _frameWatch.Elapsed.TotalSeconds;
             _timer.Start();
         }
     }
@@ -312,6 +319,7 @@ public sealed class VisualizerCanvas : FrameworkElement
 
     private void DrawDormant()
     {
+        Array.Clear(_prevBars);
         BassEnergySampled?.Invoke(0f);
         using DrawingContext dc = _drawingVisual.RenderOpen();
         // Keep completely transparent when paused or silent (no flat idle line)

@@ -259,16 +259,20 @@
       <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="9,5" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="BtnBd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="9,5">
+            <Border x:Name="BtnBd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="BtnBd" Property="Background" Value="{DynamicResource ControlHover}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.35" />
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -423,8 +427,8 @@
             <TextBlock x:Name="SensitivityLabel" Text="Sensitivity: 1.15x" Margin="0,8,0,0" />
             <Slider x:Name="SensitivitySlider" Minimum="0.5" Maximum="2.5" SmallChange="0.05" LargeChange="0.2" ValueChanged="OnPresetTuningChanged" />
 
-            <TextBlock x:Name="SmoothingLabel" Text="Smoothing: 0.72" Margin="0,8,0,0" />
-            <Slider x:Name="SmoothingSlider" Minimum="0.15" Maximum="0.95" SmallChange="0.05" LargeChange="0.1" ValueChanged="OnPresetTuningChanged" />
+            <TextBlock x:Name="SmoothingLabel" Text="Smoothing: 72%" Margin="0,8,0,0" />
+            <Slider x:Name="SmoothingSlider" Minimum="0.15" Maximum="0.95" TickFrequency="0.01" IsSnapToTickEnabled="True" SmallChange="0.02" LargeChange="0.1" ValueChanged="OnPresetTuningChanged" />
           </StackPanel>
         </ScrollViewer>
       </TabItem>
@@ -462,31 +466,43 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <TextBlock Text="Toggle Flyout Card" VerticalAlignment="Center" />
               <Button x:Name="HkToggleFlyoutBtn" Grid.Column="1" Tag="toggleFlyout" MinWidth="106" Content="Unassigned" Click="OnHotkeyRecordClick" PreviewKeyDown="OnHotkeyPreviewKeyDown" LostFocus="OnHotkeyLostFocus" />
-              <Button x:Name="HkToggleFlyoutClear" Grid.Column="2" Tag="toggleFlyout" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
+              <Button x:Name="HkToggleFlyoutClear" Grid.Column="2" Tag="toggleFlyout" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Height="26" Padding="0" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
             </Grid>
             <Grid Margin="0,0,0,6">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <TextBlock Text="Play / Pause" VerticalAlignment="Center" />
               <Button x:Name="HkPlayPauseBtn" Grid.Column="1" Tag="playPause" MinWidth="106" Content="Unassigned" Click="OnHotkeyRecordClick" PreviewKeyDown="OnHotkeyPreviewKeyDown" LostFocus="OnHotkeyLostFocus" />
-              <Button x:Name="HkPlayPauseClear" Grid.Column="2" Tag="playPause" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
+              <Button x:Name="HkPlayPauseClear" Grid.Column="2" Tag="playPause" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Height="26" Padding="0" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
             </Grid>
             <Grid Margin="0,0,0,6">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <TextBlock Text="Next Track" VerticalAlignment="Center" />
               <Button x:Name="HkNextTrackBtn" Grid.Column="1" Tag="nextTrack" MinWidth="106" Content="Unassigned" Click="OnHotkeyRecordClick" PreviewKeyDown="OnHotkeyPreviewKeyDown" LostFocus="OnHotkeyLostFocus" />
-              <Button x:Name="HkNextTrackClear" Grid.Column="2" Tag="nextTrack" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
+              <Button x:Name="HkNextTrackClear" Grid.Column="2" Tag="nextTrack" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Height="26" Padding="0" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
             </Grid>
             <Grid Margin="0,0,0,6">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <TextBlock Text="Switch Audio Source" VerticalAlignment="Center" />
               <Button x:Name="HkSwitchSessionBtn" Grid.Column="1" Tag="switchSession" MinWidth="106" Content="Unassigned" Click="OnHotkeyRecordClick" PreviewKeyDown="OnHotkeyPreviewKeyDown" LostFocus="OnHotkeyLostFocus" />
-              <Button x:Name="HkSwitchSessionClear" Grid.Column="2" Tag="switchSession" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
+              <Button x:Name="HkSwitchSessionClear" Grid.Column="2" Tag="switchSession" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Height="26" Padding="0" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
             </Grid>
-            <Grid>
+            <Grid Margin="0,0,0,6">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <TextBlock Text="Show / Hide Widget" VerticalAlignment="Center" />
               <Button x:Name="HkToggleWidgetBtn" Grid.Column="1" Tag="toggleWidget" MinWidth="106" Content="Unassigned" Click="OnHotkeyRecordClick" PreviewKeyDown="OnHotkeyPreviewKeyDown" LostFocus="OnHotkeyLostFocus" />
-              <Button x:Name="HkToggleWidgetClear" Grid.Column="2" Tag="toggleWidget" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
+              <Button x:Name="HkToggleWidgetClear" Grid.Column="2" Tag="toggleWidget" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Height="26" Padding="0" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
+            </Grid>
+            <Grid Margin="0,0,0,6">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="Previous Preset" VerticalAlignment="Center" />
+              <Button x:Name="HkPrevPresetBtn" Grid.Column="1" Tag="prevPreset" MinWidth="106" Content="Unassigned" Click="OnHotkeyRecordClick" PreviewKeyDown="OnHotkeyPreviewKeyDown" LostFocus="OnHotkeyLostFocus" />
+              <Button x:Name="HkPrevPresetClear" Grid.Column="2" Tag="prevPreset" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Height="26" Padding="0" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
+            </Grid>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+              <TextBlock Text="Next Preset" VerticalAlignment="Center" />
+              <Button x:Name="HkNextPresetBtn" Grid.Column="1" Tag="nextPreset" MinWidth="106" Content="Unassigned" Click="OnHotkeyRecordClick" PreviewKeyDown="OnHotkeyPreviewKeyDown" LostFocus="OnHotkeyLostFocus" />
+              <Button x:Name="HkNextPresetClear" Grid.Column="2" Tag="nextPreset" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="4,0,0,0" Width="26" Height="26" Padding="0" Click="OnHotkeyClearClick" ToolTip="Clear hotkey" Visibility="Collapsed" />
             </Grid>
             <TextBlock x:Name="HotkeyConflictText" FontSize="10.5" Foreground="#F59E0B" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
 
@@ -504,7 +520,8 @@
             <TextBlock Text="Media Filter" FontWeight="SemiBold" />
             <ComboBox x:Name="FilterBox" DisplayMemberPath="Label" SelectedValuePath="Id" SelectionChanged="OnControlChanged" />
 
-            <TextBlock Text="Allowed Media Apps" FontWeight="SemiBold" Margin="0,2,0,2" />
+            <TextBlock Text="Allowed Media Apps" FontWeight="SemiBold" Margin="0,2,0,1" />
+            <TextBlock Text="Higher apps win when multiple apps play at once." FontSize="10" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,4" />
             <StackPanel x:Name="AppRulesPanel" />
 
             <TextBlock Text="Add Custom App Rule" FontSize="11" FontWeight="SemiBold" Margin="0,10,0,2" />
@@ -560,7 +577,7 @@
         <Button Content="Export" FontSize="11" Margin="5,0,0,0" Click="OnExportSettingsClick" />
         <Button Content="Import" FontSize="11" Margin="5,0,0,0" Click="OnImportSettingsClick" />
         <Button x:Name="CopyDiagButton" Content="Diagnostics" FontSize="11" Margin="5,0,0,0" Click="OnCopyDiagnosticsClick" />
-        <TextBlock Text="v2.0.0" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0" />
+        <TextBlock Text="v2.0.1" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0" />
       </StackPanel>
       <Button HorizontalAlignment="Right" Content="Reset Defaults" FontSize="11" Click="OnResetDefaultsClick" />
     </Grid>

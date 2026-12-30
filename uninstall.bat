@@ -21,6 +21,13 @@ if exist "%SCRIPT_DIR%\src\PulseBar.csproj" (
   pause
   exit /b 1
 )
+if not exist "%SCRIPT_DIR%\PulseBar.exe" (
+  echo [!] PulseBar.exe was not found in: %SCRIPT_DIR%
+  echo [!] Refusing to delete files from a folder that does not look like a PulseBar install.
+  popd >nul 2>nul
+  pause
+  exit /b 1
+)
 echo Target folder: %SCRIPT_DIR%
 if defined LOCALAPPDATA (
   echo Settings/logs: %LOCALAPPDATA%\PulseBar
@@ -61,6 +68,16 @@ tasklist /FI "IMAGENAME eq PulseBar.exe" 2>nul | find /I "PulseBar.exe" >nul && 
 timeout /t 1 /nobreak >nul
 
 set "HAS_FAIL=0"
+set "START_MENU_LNK=%APPDATA%\Microsoft\Windows\Start Menu\Programs\PulseBar.lnk"
+if defined APPDATA if exist "%START_MENU_LNK%" (
+  del /f /q "%START_MENU_LNK%" >nul 2>nul
+  if exist "%START_MENU_LNK%" (
+    echo [!] Warning: could not remove Start Menu shortcut.
+    set "HAS_FAIL=1"
+  ) else (
+    echo [+] Removed Start Menu shortcut.
+  )
+)
 set "STARTUP_LNK=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\PulseBar.lnk"
 if defined APPDATA if exist "%STARTUP_LNK%" (
   del /f /q "%STARTUP_LNK%" >nul 2>nul
@@ -85,8 +102,7 @@ reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApprov
 
 for %%F in (
   PulseBar.exe PulseBar.dll PulseBar.pdb PulseBar.deps.json PulseBar.runtimeconfig.json PulseBar.ico
-  README.md LICENSE pulsebar-diag.log pulsebar-diag.txt
-  launch.bat build-release.bat
+  PulseBar-LICENSE.txt pulsebar-diag.log pulsebar-diag.txt
 ) do (
   if exist "%SCRIPT_DIR%\%%F" del /f /q "%SCRIPT_DIR%\%%F" >nul 2>nul
 )

@@ -130,17 +130,18 @@ public partial class ContextMenuWindow : Window
         MenuAccentDot.Background = FrozenBrush(accentColor);
 
         Color tintBase = isLight
-            ? Color.FromRgb(250, 250, 252)
+            ? Color.FromRgb(247, 249, 253)
             : aesthetic == "obsidian-glass" ? Color.FromRgb(10, 10, 14) : Color.FromRgb(18, 20, 26);
-        byte alpha = lowGpuFlat ? (byte)248 : isLight ? (byte)220 : (byte)204;
+        byte alpha = lowGpuFlat ? (byte)248 : isLight ? (byte)236 : (byte)204;
 
         MenuCard.Background = FrozenBrush(Color.FromArgb(alpha, tintBase.R, tintBase.G, tintBase.B));
-        MenuCard.BorderThickness = new Thickness(0);
-        MenuHeaderBorder.Background = FrozenBrush(isLight ? Color.FromArgb(14, 15, 23, 42) : Color.FromArgb(18, 255, 255, 255));
+        MenuCard.BorderThickness = isLight ? new Thickness(1) : new Thickness(0);
+        MenuCard.BorderBrush = FrozenBrush(isLight ? Color.FromArgb(46, 15, 23, 42) : Colors.Transparent);
+        MenuHeaderBorder.Background = FrozenBrush(isLight ? Color.FromArgb(22, 15, 23, 42) : Color.FromArgb(18, 255, 255, 255));
 
-        var primaryBrush = FrozenBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(241, 245, 249));
-        var mutedBrush = FrozenBrush(isLight ? Color.FromRgb(71, 85, 105) : Color.FromRgb(148, 163, 184));
-        var sepBrush = FrozenBrush(isLight ? Color.FromArgb(28, 15, 23, 42) : Color.FromArgb(30, 255, 255, 255));
+        var primaryBrush = FrozenBrush(isLight ? Color.FromRgb(11, 18, 32) : Color.FromRgb(241, 245, 249));
+        var mutedBrush = FrozenBrush(isLight ? Color.FromRgb(51, 65, 85) : Color.FromRgb(148, 163, 184));
+        var sepBrush = FrozenBrush(isLight ? Color.FromArgb(40, 15, 23, 42) : Color.FromArgb(30, 255, 255, 255));
 
         MenuHeaderTitle.Foreground = primaryBrush;
         MenuHeaderStatus.Foreground = mutedBrush;
@@ -165,9 +166,9 @@ public partial class ContextMenuWindow : Window
         MenuSep1.Background = sepBrush;
         MenuSep2.Background = sepBrush;
 
-        Resources["MenuHoverBg"] = FrozenBrush(isLight ? Color.FromArgb(22, 15, 23, 42) : Color.FromArgb(34, 255, 255, 255));
-        Resources["MenuBadgeBg"] = FrozenBrush(isLight ? Color.FromArgb(20, 15, 23, 42) : Color.FromArgb(28, 255, 255, 255));
-        Resources["MenuQuitHoverBg"] = FrozenBrush(isLight ? Color.FromArgb(28, 239, 68, 68) : Color.FromArgb(42, 239, 68, 68));
+        Resources["MenuHoverBg"] = FrozenBrush(isLight ? Color.FromArgb(28, 15, 23, 42) : Color.FromArgb(34, 255, 255, 255));
+        Resources["MenuBadgeBg"] = FrozenBrush(isLight ? Color.FromArgb(28, 15, 23, 42) : Color.FromArgb(28, 255, 255, 255));
+        Resources["MenuQuitHoverBg"] = FrozenBrush(isLight ? Color.FromArgb(34, 239, 68, 68) : Color.FromArgb(42, 239, 68, 68));
     }
 
     public void UpdateState(WidgetSettings settings, bool userHidden, bool isAutoStart, bool isEmbedded, MediaTrackInfo? track, string activePresetName = "", bool isMuted = false, bool canMute = true)
@@ -317,15 +318,8 @@ public partial class ContextMenuWindow : Window
     {
         _openedTicks = Environment.TickCount64;
         UpdateDpi();
-        if (_lowGpuFlat)
-        {
-            BeginAnimation(OpacityProperty, null);
-            Opacity = 1.0;
-        }
-        else
-        {
-            Opacity = 0.0;
-        }
+        BeginAnimation(OpacityProperty, null);
+        Opacity = _lowGpuFlat ? 1.0 : 0.0;
         AttachOwnerToTaskbar(trayHwnd);
         Show();
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
@@ -346,6 +340,7 @@ public partial class ContextMenuWindow : Window
         if (IsVisible)
         {
             LastClosedTicks = Environment.TickCount64;
+            BeginAnimation(OpacityProperty, null);
             Hide();
         }
     }

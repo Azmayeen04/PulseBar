@@ -44,13 +44,13 @@ jobs:
           dotnet publish $proj -c Release -r $rid -p:PulseBarTfm=net10.0-windows10.0.19041.0 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/standard
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item $uninst dist/standard/uninstall.bat
-          if (Test-Path $license) { Copy-Item $license dist/standard/LICENSE }
+          if (Test-Path $license) { Copy-Item $license dist/standard/PulseBar-LICENSE.txt }
           Compress-Archive -Path dist/standard/* -DestinationPath "PulseBar-$rid-Standard.zip" -Force
 
           dotnet publish $proj -c Release -r $rid -p:PulseBarTfm=net10.0-windows10.0.19041.0 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o dist/portable
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item $uninst dist/portable/uninstall.bat
-          if (Test-Path $license) { Copy-Item $license dist/portable/LICENSE }
+          if (Test-Path $license) { Copy-Item $license dist/portable/PulseBar-LICENSE.txt }
           Compress-Archive -Path dist/portable/* -DestinationPath "PulseBar-$rid-Portable.zip" -Force
 
           Get-FileHash "PulseBar-$rid-Standard.zip", "PulseBar-$rid-Portable.zip" -Algorithm SHA256 |
@@ -76,6 +76,67 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
+      - name: Generate WinGet 1.10.0 Manifests
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          X64_SHA="$(awk '/PulseBar-win-x64-Portable\.zip/{print toupper($1)}' SHA256SUMS-win-x64.txt | tr -d '\r\n')"
+          ARM64_SHA="$(awk '/PulseBar-win-arm64-Portable\.zip/{print toupper($1)}' SHA256SUMS-win-arm64.txt | tr -d '\r\n')"
+          if [ -z "$X64_SHA" ] || [ -z "$ARM64_SHA" ]; then
+            echo "Missing portable SHA-256 hashes for WinGet manifests" >&2
+            exit 1
+          fi
+          cat > Azmayeen04.PulseBar.yaml <<EOF
+          # yaml-language-server: \$schema=https://aka.ms/winget-manifest.version.1.10.0.schema.json
+          PackageIdentifier: Azmayeen04.PulseBar
+          PackageVersion: $VERSION
+          DefaultLocale: en-US
+          ManifestType: version
+          ManifestVersion: 1.10.0
+          EOF
+          cat > Azmayeen04.PulseBar.locale.en-US.yaml <<EOF
+          # yaml-language-server: \$schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+          PackageIdentifier: Azmayeen04.PulseBar
+          PackageVersion: $VERSION
+          PackageLocale: en-US
+          Publisher: Azmayeen04
+          PublisherUrl: https://github.com/Azmayeen04
+          PublisherSupportUrl: https://github.com/Azmayeen04/PulseBar/issues
+          PackageName: PulseBar
+          PackageUrl: https://github.com/Azmayeen04/PulseBar
+          License: MIT
+          LicenseUrl: https://github.com/Azmayeen04/PulseBar/blob/main/LICENSE
+          ShortDescription: Lightweight offline taskbar media controller and audio visualizer for Windows 10 and 11.
+          Moniker: pulsebar
+          Tags:
+            - media-player
+            - taskbar
+            - visualizer
+            - audio
+            - widget
+          ManifestType: defaultLocale
+          ManifestVersion: 1.10.0
+          EOF
+          cat > Azmayeen04.PulseBar.installer.yaml <<EOF
+          # yaml-language-server: \$schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+          PackageIdentifier: Azmayeen04.PulseBar
+          PackageVersion: $VERSION
+          InstallerType: zip
+          NestedInstallerType: portable
+          NestedInstallerFiles:
+            - RelativeFilePath: PulseBar.exe
+              PortableCommandAlias: pulsebar
+          ReleaseDate: $(date -u +%Y-%m-%d)
+          Installers:
+            - Architecture: x64
+              InstallerUrl: https://github.com/Azmayeen04/PulseBar/releases/download/v$VERSION/PulseBar-win-x64-Portable.zip
+              InstallerSha256: $X64_SHA
+            - Architecture: arm64
+              InstallerUrl: https://github.com/Azmayeen04/PulseBar/releases/download/v$VERSION/PulseBar-win-arm64-Portable.zip
+              InstallerSha256: $ARM64_SHA
+          ManifestType: installer
+          ManifestVersion: 1.10.0
+          EOF
       - name: Attach to GitHub Release
         uses: softprops/action-gh-release@v3
         with:
@@ -87,9 +148,12 @@ jobs:
             *Smaller `-Standard.zip` builds are also included for PCs that already have the .NET 10 Desktop Runtime installed.*
 
             Verify downloads against `SHA256SUMS-*.txt`. First launch may show Windows Defender SmartScreen because community builds are unsigned (**More info → Run anyway**).
+
+            *WinGet 1.10.0 manifest files (`Azmayeen04.PulseBar*.yaml`) are attached for submitting updates to `microsoft/winget-pkgs`.*
           files: |
             PulseBar-win-x64-Portable.zip
             PulseBar-win-arm64-Portable.zip
             PulseBar-win-x64-Standard.zip
             PulseBar-win-arm64-Standard.zip
             SHA256SUMS-*.txt
+            Azmayeen04.PulseBar*.yaml

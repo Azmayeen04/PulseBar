@@ -307,7 +307,9 @@ public partial class FlyoutWindow : Window
         FlyoutCard.Width = Math.Round((compact ? 266.0 : 320.0) * fs);
         FlyoutCard.Padding = new Thickness(pad);
         FlyoutCard.CornerRadius = new CornerRadius(Math.Round(_cornerRadius));
-        FlyoutCard.BorderThickness = accentBottomEdge ? new Thickness(0, 0, 0, 2) : new Thickness(0);
+        FlyoutCard.BorderThickness = accentBottomEdge
+            ? new Thickness(0, 0, 0, 2)
+            : (isLight ? new Thickness(1) : new Thickness(0));
         FlyoutMetaRow.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         FlyoutTextStack.Margin = new Thickness(Math.Round((compact ? 8.0 : 11.0) * fs), 0, 4, 0);
         FlyoutProgressSection.Margin = new Thickness(0, Math.Round((compact ? 7.0 : 12.0) * fs), 0, 0);
@@ -376,25 +378,32 @@ public partial class FlyoutWindow : Window
         }
 
         Color baseDark = Color.FromRgb(16, 18, 24);
-        Color baseLight = Color.FromRgb(248, 250, 252);
+        Color baseLight = Color.FromRgb(245, 248, 253);
         bool fullSolid = clamped >= 0.995;
         byte alpha = fullSolid ? (byte)255 : (byte)Math.Round(clamped * 255);
 
         Brush cardBgBrush;
-        Color borderColor = Colors.Transparent;
+        Color borderColor = isLight ? Color.FromArgb(46, 15, 23, 42) : Colors.Transparent;
         if (theme == "obsidian")
         {
-            Color solidBase = isLight ? Color.FromRgb(255, 255, 255) : Color.FromRgb(8, 9, 12);
+            Color solidBase = isLight ? Color.FromRgb(252, 253, 255) : Color.FromRgb(8, 9, 12);
             cardBgBrush = FrozenBrush(solidBase);
+            if (isLight) borderColor = Color.FromArgb(60, 15, 23, 42);
         }
         else if (theme == "album-tint")
         {
-            Color endBase = isLight ? Color.FromRgb(246, 248, 252) : Color.FromRgb(12, 14, 20);
-            Color topTint = MixColor(endBase, accent, (isLight ? 0.42 : 0.72) * clampedTint);
-            Color midTint = MixColor(endBase, secondary, (isLight ? 0.24 : 0.44) * clampedTint);
-            byte topA = fullSolid ? (byte)255 : (byte)Math.Round(Math.Clamp(clamped * (0.65 + 0.35 * clampedTint), 0.15, 1.0) * 255);
-            byte midA = fullSolid ? (byte)255 : (byte)Math.Round(Math.Clamp(clamped * (0.58 + 0.30 * clampedTint), 0.13, 1.0) * 255);
-            byte endA = fullSolid ? (byte)255 : alpha;
+            Color endBase = isLight ? Color.FromRgb(245, 248, 253) : Color.FromRgb(12, 14, 20);
+            Color topTint = MixColor(endBase, accent, (isLight ? 0.48 : 0.72) * clampedTint);
+            Color midTint = MixColor(endBase, secondary, (isLight ? 0.28 : 0.44) * clampedTint);
+            // Card Opacity maps proportionally across the full card; Tint Strength controls only color blend
+            byte topA = alpha;
+            byte midA = alpha;
+            byte endA = alpha;
+            if (isLight)
+            {
+                Color tintEdge = MixColor(Color.FromRgb(15, 23, 42), accent, Math.Clamp(0.35 + 0.50 * clampedTint, 0.0, 0.85));
+                borderColor = Color.FromArgb(72, tintEdge.R, tintEdge.G, tintEdge.B);
+            }
             var grad = new LinearGradientBrush
             {
                 StartPoint = new Point(0, 0),
@@ -409,9 +418,10 @@ public partial class FlyoutWindow : Window
         else if (theme == "clear-frost")
         {
             Color frostHi = isLight ? Color.FromRgb(255, 255, 255) : Color.FromRgb(205, 220, 245);
-            Color frostLo = isLight ? Color.FromRgb(224, 234, 248) : Color.FromRgb(24, 30, 44);
-            byte hiA = fullSolid ? (byte)255 : (byte)Math.Round(Math.Clamp(clamped * (isLight ? 0.96 : 0.52), 0.12, 0.96) * 255);
-            byte loA = fullSolid ? (byte)255 : (byte)Math.Round(Math.Clamp(clamped * (isLight ? 0.88 : 0.72), 0.10, 0.92) * 255);
+            Color frostLo = isLight ? Color.FromRgb(220, 232, 249) : Color.FromRgb(24, 30, 44);
+            byte hiA = fullSolid ? (byte)255 : alpha;
+            byte loA = fullSolid ? (byte)255 : (byte)Math.Round(Math.Clamp(clamped * 0.88, 0.12, 0.96) * 255);
+            if (isLight) borderColor = Color.FromArgb(50, 15, 23, 42);
             var frostGrad = new LinearGradientBrush
             {
                 StartPoint = new Point(0, 0),
@@ -433,9 +443,9 @@ public partial class FlyoutWindow : Window
 
         FlyoutCard.Background = cardBgBrush;
         FlyoutCard.BorderBrush = FrozenBrush(borderColor);
-        var titleBrush = FrozenBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(248, 250, 252));
+        var titleBrush = FrozenBrush(isLight ? Color.FromRgb(11, 18, 32) : Color.FromRgb(248, 250, 252));
         var artistBrush = FrozenBrush(isLight ? Color.FromRgb(30, 41, 59) : Color.FromRgb(221, 226, 234));
-        var metaBrush = FrozenBrush(isLight ? Color.FromRgb(71, 85, 105) : Color.FromRgb(184, 192, 204));
+        var metaBrush = FrozenBrush(isLight ? Color.FromRgb(51, 65, 85) : Color.FromRgb(184, 192, 204));
         FlyoutTitle.Foreground = titleBrush;
         FlyoutArtist.Foreground = artistBrush;
         FlyoutMeta.Foreground = metaBrush;
@@ -452,12 +462,12 @@ public partial class FlyoutWindow : Window
         FlyoutVolumePctText.Foreground = metaBrush;
         FlyoutOutputIcon.Foreground = metaBrush;
         FlyoutOutputText.Foreground = metaBrush;
-        FlyoutProgressTrack.Background = FrozenBrush(isLight ? Color.FromArgb(48, 15, 23, 42) : Color.FromArgb(56, 255, 255, 255));
-        FlyoutSessionsDivider.Background = FrozenBrush(isLight ? Color.FromArgb(34, 15, 23, 42) : Color.FromArgb(40, 255, 255, 255));
-        Resources["VolTrackBg"] = FrozenBrush(isLight ? Color.FromArgb(52, 15, 23, 42) : Color.FromArgb(68, 255, 255, 255));
+        FlyoutProgressTrack.Background = FrozenBrush(isLight ? Color.FromArgb(62, 15, 23, 42) : Color.FromArgb(56, 255, 255, 255));
+        FlyoutSessionsDivider.Background = FrozenBrush(isLight ? Color.FromArgb(44, 15, 23, 42) : Color.FromArgb(40, 255, 255, 255));
+        Resources["VolTrackBg"] = FrozenBrush(isLight ? Color.FromArgb(62, 15, 23, 42) : Color.FromArgb(68, 255, 255, 255));
         Resources["VolThumbBg"] = FrozenBrush(isLight ? Color.FromRgb(255, 255, 255) : Color.FromRgb(54, 58, 66));
-        Resources["VolThumbBorder"] = FrozenBrush(isLight ? Color.FromArgb(58, 15, 23, 42) : Color.FromArgb(72, 255, 255, 255));
-        Resources["FlyoutHoverBg"] = FrozenBrush(isLight ? Color.FromArgb(32, 15, 23, 42) : Color.FromArgb(48, 255, 255, 255));
+        Resources["VolThumbBorder"] = FrozenBrush(isLight ? Color.FromArgb(82, 15, 23, 42) : Color.FromArgb(72, 255, 255, 255));
+        Resources["FlyoutHoverBg"] = FrozenBrush(isLight ? Color.FromArgb(36, 15, 23, 42) : Color.FromArgb(48, 255, 255, 255));
     }
 
     private static SolidColorBrush FrozenBrush(Color c)
@@ -771,11 +781,11 @@ public partial class FlyoutWindow : Window
             ? Math.Clamp(widgetTop + 48, minY, maxY)
             : Math.Max(minY, widgetTop - cardH - 8);
 
+        BeginAnimation(OpacityProperty, null);
+        FlyoutSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
         if (_lowGpuFlat)
         {
-            BeginAnimation(OpacityProperty, null);
             Opacity = 1.0;
-            FlyoutSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
             FlyoutSlideTransform.Y = 0;
         }
         else
@@ -866,6 +876,8 @@ public partial class FlyoutWindow : Window
         if (IsVisible)
         {
             LastClosedTicks = Environment.TickCount64;
+            BeginAnimation(OpacityProperty, null);
+            FlyoutSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
             Hide();
         }
     }
@@ -901,8 +913,8 @@ public partial class FlyoutWindow : Window
         FlyoutSessionsPanel.Visibility = Visibility.Visible;
 
         var flatStyle = TryFindResource("FlyoutFlatBtn") as Style;
-        var chipInactiveFg = FrozenBrush(_isLightTheme ? Color.FromRgb(51, 65, 85) : Color.FromRgb(203, 213, 225));
-        var chipInactiveBg = FrozenBrush(_isLightTheme ? Color.FromArgb(24, 15, 23, 42) : Color.FromArgb(32, 255, 255, 255));
+        var chipInactiveFg = FrozenBrush(_isLightTheme ? Color.FromRgb(30, 41, 59) : Color.FromRgb(203, 213, 225));
+        var chipInactiveBg = FrozenBrush(_isLightTheme ? Color.FromArgb(32, 15, 23, 42) : Color.FromArgb(32, 255, 255, 255));
         var chipActiveBg = FrozenBrush(Color.FromArgb(145, 59, 130, 246));
         foreach (var s in track.Sessions)
         {

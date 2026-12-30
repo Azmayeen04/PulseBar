@@ -205,16 +205,16 @@ public partial class SettingsWindow : Window
 
     private void ApplyWindowTheme(bool isLight)
     {
-        Resources["WinBg"] = CreateFrozenBrush(isLight ? Color.FromRgb(241, 245, 249) : Color.FromRgb(16, 17, 20));
+        Resources["WinBg"] = CreateFrozenBrush(isLight ? Color.FromRgb(238, 242, 248) : Color.FromRgb(16, 17, 20));
         Resources["PanelBg"] = CreateFrozenBrush(isLight ? Color.FromRgb(255, 255, 255) : Color.FromRgb(22, 24, 29));
-        Resources["ControlBg"] = CreateFrozenBrush(isLight ? Color.FromRgb(248, 250, 252) : Color.FromRgb(30, 33, 40));
+        Resources["ControlBg"] = CreateFrozenBrush(isLight ? Color.FromRgb(245, 247, 251) : Color.FromRgb(30, 33, 40));
         Resources["ControlHover"] = CreateFrozenBrush(isLight ? Color.FromRgb(226, 232, 240) : Color.FromRgb(40, 44, 54));
-        Resources["ControlBorder"] = CreateFrozenBrush(isLight ? Color.FromArgb(42, 15, 23, 42) : Color.FromArgb(52, 255, 255, 255));
+        Resources["ControlBorder"] = CreateFrozenBrush(isLight ? Color.FromArgb(56, 15, 23, 42) : Color.FromArgb(52, 255, 255, 255));
         Resources["PopupBg"] = CreateFrozenBrush(isLight ? Color.FromRgb(255, 255, 255) : Color.FromRgb(24, 26, 32));
         Resources["TabActiveBg"] = CreateFrozenBrush(isLight ? Color.FromRgb(255, 255, 255) : Color.FromRgb(34, 37, 45));
-        Resources["TabInactiveBg"] = CreateFrozenBrush(isLight ? Color.FromRgb(226, 232, 240) : Color.FromRgb(20, 22, 27));
-        Resources["TextPrimary"] = CreateFrozenBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(248, 250, 252));
-        Resources["TextMuted"] = CreateFrozenBrush(isLight ? Color.FromRgb(71, 85, 105) : Color.FromRgb(156, 163, 175));
+        Resources["TabInactiveBg"] = CreateFrozenBrush(isLight ? Color.FromRgb(220, 227, 238) : Color.FromRgb(20, 22, 27));
+        Resources["TextPrimary"] = CreateFrozenBrush(isLight ? Color.FromRgb(11, 18, 32) : Color.FromRgb(248, 250, 252));
+        Resources["TextMuted"] = CreateFrozenBrush(isLight ? Color.FromRgb(51, 65, 85) : Color.FromRgb(156, 163, 175));
         ApplyTitleBarTheme(isLight);
     }
 
@@ -363,27 +363,81 @@ public partial class SettingsWindow : Window
         }
 
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var visibleRules = new List<SmtcAppRule>();
         foreach (var rule in rules)
         {
             string dedupeKey = string.IsNullOrWhiteSpace(rule.AppName) ? rule.AppId : rule.AppName;
-            if (!seenNames.Add(dedupeKey))
-                continue;
+            if (seenNames.Add(dedupeKey))
+                visibleRules.Add(rule);
+        }
 
+        for (int vi = 0; vi < visibleRules.Count; vi++)
+        {
+            var rule = visibleRules[vi];
             string id = rule.AppId;
             string name = rule.AppName;
+            int rank = vi + 1;
             var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var rankBadge = new TextBlock
+            {
+                Text = $"#{rank}",
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            rankBadge.SetResourceReference(TextBlock.ForegroundProperty, "TextMuted");
+            Grid.SetColumn(rankBadge, 0);
 
             var cb = new CheckBox
             {
                 Content = $"{rule.AppName} ({rule.DefaultMediaType})",
                 Margin = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center,
                 IsChecked = !string.Equals(rule.Behavior, "block", StringComparison.OrdinalIgnoreCase),
             };
             cb.Checked += (_, _) => ToggleAppRule(id, name, true);
             cb.Unchecked += (_, _) => ToggleAppRule(id, name, false);
-            Grid.SetColumn(cb, 0);
+            Grid.SetColumn(cb, 1);
+
+            var upBtn = new Button
+            {
+                Content = "\uE70E",
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                FontSize = 10,
+                Width = 24,
+                Height = 24,
+                Padding = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 2, 0),
+                IsEnabled = vi > 0,
+                ToolTip = $"Move {rule.AppName} up in priority",
+            };
+            upBtn.Click += (_, _) => MoveAppRule(id, name, -1);
+            Grid.SetColumn(upBtn, 2);
+
+            var downBtn = new Button
+            {
+                Content = "\uE70D",
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                FontSize = 10,
+                Width = 24,
+                Height = 24,
+                Padding = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 2, 0),
+                IsEnabled = vi < visibleRules.Count - 1,
+                ToolTip = $"Move {rule.AppName} down in priority",
+            };
+            downBtn.Click += (_, _) => MoveAppRule(id, name, 1);
+            Grid.SetColumn(downBtn, 3);
 
             var delBtn = new Button
             {
@@ -391,17 +445,49 @@ public partial class SettingsWindow : Window
                 FontFamily = new FontFamily("Segoe MDL2 Assets"),
                 FontSize = 11,
                 Width = 24,
-                Height = 22,
+                Height = 24,
                 Padding = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
                 ToolTip = $"Remove {rule.AppName}",
             };
             delBtn.Click += (_, _) => RemoveAppRule(id, name);
-            Grid.SetColumn(delBtn, 1);
+            Grid.SetColumn(delBtn, 4);
 
+            row.Children.Add(rankBadge);
             row.Children.Add(cb);
+            row.Children.Add(upBtn);
+            row.Children.Add(downBtn);
             row.Children.Add(delBtn);
             AppRulesPanel.Children.Add(row);
         }
+    }
+
+    private void MoveAppRule(string appId, string appName, int delta)
+    {
+        if (_loading) return;
+        var list = (_settings.AppRules ?? new List<SmtcAppRule>()).ToList();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var visibleIndices = new List<int>();
+        for (int i = 0; i < list.Count; i++)
+        {
+            string key = string.IsNullOrWhiteSpace(list[i].AppName) ? list[i].AppId : list[i].AppName;
+            if (seen.Add(key))
+                visibleIndices.Add(i);
+        }
+
+        int vIdx = visibleIndices.FindIndex(i =>
+            string.Equals(list[i].AppId, appId, StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(appName) && string.Equals(list[i].AppName, appName, StringComparison.OrdinalIgnoreCase)));
+        int vTarget = vIdx + delta;
+        if (vIdx < 0 || vTarget < 0 || vTarget >= visibleIndices.Count) return;
+
+        int idx = visibleIndices[vIdx];
+        int target = visibleIndices[vTarget];
+        (list[idx], list[target]) = (list[target], list[idx]);
+        _settings = _settings with { AppRules = list };
+        RebuildAppRulesUi();
+        _onApply(_settings, _presets);
     }
 
     private void ToggleAppRule(string appId, string appName, bool allow)
@@ -462,6 +548,8 @@ public partial class SettingsWindow : Window
         SetHotkeyButtonState(HkNextTrackBtn, HkNextTrackClear, "nextTrack", hk.NextTrack);
         SetHotkeyButtonState(HkSwitchSessionBtn, HkSwitchSessionClear, "switchSession", hk.SwitchSession);
         SetHotkeyButtonState(HkToggleWidgetBtn, HkToggleWidgetClear, "toggleWidget", hk.ToggleWidget);
+        SetHotkeyButtonState(HkPrevPresetBtn, HkPrevPresetClear, "prevPreset", hk.PrevPreset);
+        SetHotkeyButtonState(HkNextPresetBtn, HkNextPresetClear, "nextPreset", hk.NextPreset);
     }
 
     private void SetHotkeyButtonState(Button btn, Button clearBtn, string slot, string? value)
@@ -558,6 +646,8 @@ public partial class SettingsWindow : Window
             "nextTrack" => hk with { NextTrack = value },
             "switchSession" => hk with { SwitchSession = value },
             "toggleWidget" => hk with { ToggleWidget = value },
+            "prevPreset" => hk with { PrevPreset = value },
+            "nextPreset" => hk with { NextPreset = value },
             _ => hk
         };
         _settings = _settings with { Hotkeys = hk };
@@ -606,7 +696,7 @@ public partial class SettingsWindow : Window
         BarGapLabel.Text = $"Bar Gap: {BarGapSlider.Value:F1} px";
         CornerRadiusLabel.Text = $"Corner Radius: {CornerRadiusSlider.Value:F1} px";
         SensitivityLabel.Text = $"Sensitivity: {SensitivitySlider.Value:F2}x";
-        SmoothingLabel.Text = $"Smoothing: {SmoothingSlider.Value:F2}";
+        SmoothingLabel.Text = $"Smoothing: {SmoothingSlider.Value * 100:F0}%";
         UpdateTintStrengthVisibility();
     }
 
@@ -911,7 +1001,7 @@ public partial class SettingsWindow : Window
                 FileName = $"pulsebar-backup-{DateTime.Now:yyyyMMdd}.json",
             };
             if (dlg.ShowDialog(this) != true) return;
-            var bundle = new BackupBundle("2.0.0", _settings, _presets);
+            var bundle = new BackupBundle("2.0.1", _settings, _presets);
             string json = JsonSerializer.Serialize(bundle, BackupWriteJsonOpts);
             File.WriteAllText(dlg.FileName, json);
             MessageBox.Show(this, "Settings and presets exported successfully.", "PulseBar Backup", MessageBoxButton.OK, MessageBoxImage.Information);

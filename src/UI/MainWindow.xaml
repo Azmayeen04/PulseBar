@@ -60,33 +60,33 @@
   <Grid x:Name="RootGrid">
     <Border x:Name="PillContainer" CornerRadius="9" Padding="7,3" Background="#B8101520" BorderBrush="#38FFFFFF" BorderThickness="1" MouseEnter="OnPillMouseEnter" MouseLeave="OnPillMouseLeave">
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-        <Border x:Name="ArtFrame" Width="24" Height="24" CornerRadius="6.5" Background="#1E293B" BorderThickness="1" BorderBrush="#22FFFFFF">
+        <Border x:Name="ArtFrame" Width="26" Height="26" CornerRadius="6.5" Background="#1E293B" BorderThickness="1" BorderBrush="#22FFFFFF" VerticalAlignment="Center">
           <Grid>
             <Rectangle x:Name="ArtRect" RadiusX="5.5" RadiusY="5.5" RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False" Visibility="Collapsed">
               <Rectangle.Fill>
                 <ImageBrush x:Name="ArtImageBrush" Stretch="UniformToFill" />
               </Rectangle.Fill>
             </Rectangle>
-            <TextBlock x:Name="ArtFallbackGlyph" Text="&#xE8D6;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#3B82F6" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+            <TextBlock x:Name="ArtFallbackGlyph" Text="&#xE8D6;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#3B82F6" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
           </Grid>
         </Border>
 
-        <StackPanel x:Name="TrackPanel" Margin="7,0,7,0" MaxWidth="128" VerticalAlignment="Center" HorizontalAlignment="Left">
-          <Border x:Name="TitleClip" ClipToBounds="True" Height="16" HorizontalAlignment="Left">
-            <Canvas x:Name="TitleCanvas" Height="16" HorizontalAlignment="Left">
-              <TextBlock x:Name="TitleText" Text="PulseBar Ready" FontSize="11" FontWeight="SemiBold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
+        <StackPanel x:Name="TrackPanel" Margin="8,0,8,0" MaxWidth="128" VerticalAlignment="Center" HorizontalAlignment="Left">
+          <Border x:Name="TitleClip" ClipToBounds="True" Height="14" HorizontalAlignment="Left">
+            <Canvas x:Name="TitleCanvas" Height="14" HorizontalAlignment="Left">
+              <TextBlock x:Name="TitleText" Text="PulseBar Ready" FontSize="11" LineHeight="13" LineStackingStrategy="BlockLineHeight" FontWeight="SemiBold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
             </Canvas>
           </Border>
-          <TextBlock x:Name="ArtistText" Text="Play Spotify or media" FontSize="9.5" Foreground="#94A3B8" Margin="0,-1,0,0" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
+          <TextBlock x:Name="ArtistText" Text="Play Spotify or media" FontSize="9.5" LineHeight="11" LineStackingStrategy="BlockLineHeight" Foreground="#94A3B8" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
         </StackPanel>
 
-        <local:VisualizerCanvas x:Name="Visualizer" Width="64" Height="22" Margin="2,0,0,0" VerticalAlignment="Center" />
+        <local:VisualizerCanvas x:Name="Visualizer" Width="64" Height="22" Margin="0" VerticalAlignment="Center" />
 
-        <StackPanel x:Name="InlineControlsPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="5,0,0,0" VerticalAlignment="Center">
-          <Border x:Name="InlineDivider" Width="1" Height="16" Background="#26FFFFFF" Margin="0,0,2,0" />
-          <Button x:Name="InlinePrevBtn" Style="{StaticResource FlatIconBtn}" Width="26" Height="26" Margin="1,0" Content="&#xE892;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Click="OnPrevClick" AutomationProperties.Name="Previous track" />
-          <Button x:Name="InlinePlayBtn" Style="{StaticResource FlatIconBtn}" Width="26" Height="26" Margin="1,0" Content="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Click="OnPlayPauseClick" AutomationProperties.Name="Play or pause" />
-          <Button x:Name="InlineNextBtn" Style="{StaticResource FlatIconBtn}" Width="26" Height="26" Margin="1,0" Content="&#xE893;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Click="OnNextClick" AutomationProperties.Name="Next track" />
+        <StackPanel x:Name="InlineControlsPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="7,0,0,0" VerticalAlignment="Center">
+          <Border x:Name="InlineDivider" Width="1" Height="16" Background="#26FFFFFF" Margin="0,0,5,0" VerticalAlignment="Center" />
+          <Button x:Name="InlinePrevBtn" Style="{StaticResource FlatIconBtn}" Width="25" Height="25" Margin="0.5,0" Content="&#xE892;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Click="OnPrevClick" AutomationProperties.Name="Previous track" />
+          <Button x:Name="InlinePlayBtn" Style="{StaticResource FlatIconBtn}" Width="25" Height="25" Margin="0.5,0" Content="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Click="OnPlayPauseClick" AutomationProperties.Name="Play or pause" />
+          <Button x:Name="InlineNextBtn" Style="{StaticResource FlatIconBtn}" Width="25" Height="25" Margin="0.5,0" Content="&#xE893;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Click="OnNextClick" AutomationProperties.Name="Next track" />
         </StackPanel>
       </StackPanel>
     </Border>

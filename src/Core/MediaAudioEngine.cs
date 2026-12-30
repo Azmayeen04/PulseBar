@@ -35,7 +35,7 @@ public sealed class MediaAudioEngine : IDisposable
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
-    private const int FftSize = 1024;
+    private const int FftSize = 2048;
     private readonly Complex[] _fftBuffer = new Complex[FftSize];
     private readonly float[] _magnitudes = new float[FftSize / 2];
     private readonly object _sync = new();
@@ -64,6 +64,7 @@ public sealed class MediaAudioEngine : IDisposable
     private int[]? _cachedBinStart;
     private int[]? _cachedBinEnd;
     private long _lastAudibleTicks = Environment.TickCount64;
+    private long _lastAudioPacketTicks = Environment.TickCount64;
     private long _pausedSinceTicks;
     private long _lastSessionPollTicks;
     private volatile bool _isCaptureSleeping;
@@ -382,8 +383,10 @@ public sealed class MediaAudioEngine : IDisposable
 
             bool activeIsPlaying = false;
             bool activeIsSpotify = false;
+            int activeRank = int.MaxValue;
             bool anyAllowedPlaying = false;
             bool playingSpotifyFound = false;
+            int bestPlayingRank = int.MaxValue;
             string? activeId = _activeSession?.SourceAppUserModelId;
 
             foreach (var s in sessions)
@@ -393,7 +396,8 @@ public sealed class MediaAudioEngine : IDisposable
                     continue;
 
                 string appId = s.SourceAppUserModelId ?? "";
-                var rule = FindRule(appId, FormatFriendlyAppName(appId));
+                string defaultFriendly = FormatFriendlyAppName(appId);
+                var rule = FindRule(appId, defaultFriendly);
                 if (string.Equals(rule?.Behavior, "block", StringComparison.OrdinalIgnoreCase))
                     continue;
 
@@ -405,28 +409,33 @@ public sealed class MediaAudioEngine : IDisposable
 
                 bool playing = pb.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
                 bool isSpotify = IsSpotifyApp(appId, friendlyName);
+                int rank = GetAppPriorityRank(appId, friendlyName);
 
                 if (activeId is not null && string.Equals(appId, activeId, StringComparison.OrdinalIgnoreCase))
                 {
                     activeIsPlaying |= playing;
                     activeIsSpotify |= isSpotify;
+                    if (rank < activeRank) activeRank = rank;
                 }
                 if (playing)
                 {
                     anyAllowedPlaying = true;
                     if (isSpotify) playingSpotifyFound = true;
+                    if (rank < bestPlayingRank) bestPlayingRank = rank;
                 }
             }
 
             bool pinnedStillActive = _pinnedAppId is not null && sessions.Any(s =>
                 string.Equals(s.SourceAppUserModelId, _pinnedAppId, StringComparison.OrdinalIgnoreCase));
             bool pinnedYielded = pinnedStillActive && _pinnedWasPlaying && !activeIsPlaying && anyAllowedPlaying;
+            bool higherPriorityPlaying = !pinnedStillActive && anyAllowedPlaying &&
+                (bestPlayingRank < activeRank || (bestPlayingRank == int.MaxValue && activeRank == int.MaxValue && playingSpotifyFound && !activeIsSpotify));
 
             triggerRefresh =
                 (activeId is not null && activeIsPlaying != _isAnyPlaying) ||
                 (!pinnedStillActive && !activeIsPlaying && anyAllowedPlaying) ||
                 pinnedYielded ||
-                (playingSpotifyFound && !activeIsSpotify && !pinnedStillActive);
+                higherPriorityPlaying;
         }
         catch (Exception ex) { AppLog.Write($"CheckPlaybackPriorityDrift skipped: {ex.Message}"); }
         finally
@@ -493,14 +502,6 @@ public sealed class MediaAudioEngine : IDisposable
         _pinnedAppId = appId;
         var match = _lastSummaries.FirstOrDefault(s => string.Equals(s.AppId, appId, StringComparison.OrdinalIgnoreCase));
         _pinnedWasPlaying = match?.IsPlaying ?? false;
-        _thumbnailDirty = true;
-        _ = RefreshAllSessionsAsync();
-    }
-
-    public void ClearManualSession()
-    {
-        _pinnedAppId = null;
-        _pinnedWasPlaying = false;
         _thumbnailDirty = true;
         _ = RefreshAllSessionsAsync();
     }
@@ -579,6 +580,8 @@ public sealed class MediaAudioEngine : IDisposable
         return AccessActiveAppAudio(next, cur.Muted && delta > 0 ? false : null);
     }
 
+    private string? _lastAudioDeviceId;
+
     private (bool Available, float Volume, bool Muted) AccessActiveAppAudio(float? setVol, bool? setMute)
     {
         var session = ResolveLiveSession();
@@ -589,6 +592,13 @@ public sealed class MediaAudioEngine : IDisposable
         try
         {
             using var enumerator = new MMDeviceEnumerator();
+            var checkedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pidNames = new Dictionary<uint, string>();
+            string? fallbackDeviceId = null;
+            float fallbackVol = 1f;
+            bool fallbackMute = false;
+
+            // Fast path: check default endpoints first (Multimedia, Console) and prefer an Active session.
             Role[] roles = [Role.Multimedia, Role.Console];
             foreach (var role in roles)
             {
@@ -597,47 +607,21 @@ public sealed class MediaAudioEngine : IDisposable
                 {
                     device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, role);
                     if (device is null) continue;
-                    var sessionMgr = device.AudioSessionManager;
-                    var sessions = sessionMgr.Sessions;
-                    var pidNames = new Dictionary<uint, string>();
-                    bool matchedAny = false;
-                    float outVol = 1f;
-                    bool outMute = false;
+                    string devId = device.ID;
+                    if (!checkedIds.Add(devId)) continue;
 
-                    try
+                    var res = TryScanDeviceAudio(device, appId, friendly, setVol, setMute, pidNames, allowInactiveWrite: false);
+                    if (res.ActiveMatched)
                     {
-                        for (int i = 0; i < sessions.Count; i++)
-                        {
-                            try
-                            {
-                                using var audioCtrl = sessions[i];
-                                if (!MatchesAudioSession(audioCtrl, appId, friendly, pidNames))
-                                    continue;
-
-                                var simple = audioCtrl.SimpleAudioVolume;
-                                if (setVol.HasValue)
-                                    simple.Volume = Math.Clamp(setVol.Value, 0f, 1f);
-                                if (setMute.HasValue)
-                                    simple.Mute = setMute.Value;
-
-                                if (!matchedAny)
-                                {
-                                    outVol = Math.Clamp(simple.Volume, 0f, 1f);
-                                    outMute = simple.Mute;
-                                    matchedAny = true;
-                                }
-                            }
-                            catch { }
-                        }
+                        Volatile.Write(ref _lastAudioDeviceId, devId);
+                        return (true, res.Vol, res.Mute);
                     }
-                    finally
+                    if (fallbackDeviceId is null && res.InactiveMatched)
                     {
-                        (sessions as IDisposable)?.Dispose();
-                        (sessionMgr as IDisposable)?.Dispose();
+                        fallbackDeviceId = devId;
+                        fallbackVol = res.Vol;
+                        fallbackMute = res.Mute;
                     }
-
-                    if (matchedAny)
-                        return (true, outVol, outMute);
                 }
                 catch { }
                 finally
@@ -645,12 +629,175 @@ public sealed class MediaAudioEngine : IDisposable
                     device?.Dispose();
                 }
             }
+
+            // Hint path: re-check the last non-default device that matched before enumerating everything.
+            string? cachedId = Volatile.Read(ref _lastAudioDeviceId);
+            if (!string.IsNullOrEmpty(cachedId) && checkedIds.Add(cachedId))
+            {
+                MMDevice? cachedDev = null;
+                try
+                {
+                    cachedDev = enumerator.GetDevice(cachedId);
+                    if (cachedDev is not null && cachedDev.State == DeviceState.Active)
+                    {
+                        var res = TryScanDeviceAudio(cachedDev, appId, friendly, setVol, setMute, pidNames, allowInactiveWrite: false);
+                        if (res.ActiveMatched)
+                            return (true, res.Vol, res.Mute);
+                        if (fallbackDeviceId is null && res.InactiveMatched)
+                        {
+                            fallbackDeviceId = cachedId;
+                            fallbackVol = res.Vol;
+                            fallbackMute = res.Mute;
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    cachedDev?.Dispose();
+                }
+            }
+
+            // Fallback: scan remaining active output devices (covers apps routed via Windows Volume mixer).
+            try
+            {
+                var activeDevices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
+                try
+                {
+                    for (int i = 0; i < activeDevices.Count; i++)
+                    {
+                        var dev = activeDevices[i];
+                        try
+                        {
+                            string devId = dev.ID;
+                            if (!checkedIds.Add(devId)) continue;
+
+                            var res = TryScanDeviceAudio(dev, appId, friendly, setVol, setMute, pidNames, allowInactiveWrite: false);
+                            if (res.ActiveMatched)
+                            {
+                                Volatile.Write(ref _lastAudioDeviceId, devId);
+                                return (true, res.Vol, res.Mute);
+                            }
+                            if (fallbackDeviceId is null && res.InactiveMatched)
+                            {
+                                fallbackDeviceId = devId;
+                                fallbackVol = res.Vol;
+                                fallbackMute = res.Mute;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                finally
+                {
+                    for (int i = 0; i < activeDevices.Count; i++)
+                    {
+                        try { activeDevices[i].Dispose(); } catch { }
+                    }
+                }
+            }
+            catch { }
+
+            // No Active session found anywhere -> fall back to a non-expired Inactive (e.g. paused) session.
+            if (fallbackDeviceId is not null)
+            {
+                if (!setVol.HasValue && !setMute.HasValue)
+                {
+                    Volatile.Write(ref _lastAudioDeviceId, fallbackDeviceId);
+                    return (true, fallbackVol, fallbackMute);
+                }
+
+                MMDevice? fbDev = null;
+                try
+                {
+                    fbDev = enumerator.GetDevice(fallbackDeviceId);
+                    if (fbDev is not null && fbDev.State == DeviceState.Active)
+                    {
+                        var res = TryScanDeviceAudio(fbDev, appId, friendly, setVol, setMute, pidNames, allowInactiveWrite: true);
+                        if (res.ActiveMatched || res.InactiveMatched)
+                        {
+                            Volatile.Write(ref _lastAudioDeviceId, fallbackDeviceId);
+                            return (true, res.Vol, res.Mute);
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    fbDev?.Dispose();
+                }
+            }
+
             return (false, 1f, false);
         }
         catch
         {
             return (false, 1f, false);
         }
+    }
+
+    private static (bool ActiveMatched, bool InactiveMatched, float Vol, bool Mute) TryScanDeviceAudio(
+        MMDevice device,
+        string appId,
+        string friendly,
+        float? setVol,
+        bool? setMute,
+        Dictionary<uint, string> pidNames,
+        bool allowInactiveWrite)
+    {
+        var sessionMgr = device.AudioSessionManager;
+        var sessions = sessionMgr.Sessions;
+        bool activeMatched = false;
+        bool inactiveMatched = false;
+        float outVol = 1f;
+        bool outMute = false;
+
+        try
+        {
+            for (int i = 0; i < sessions.Count; i++)
+            {
+                try
+                {
+                    using var audioCtrl = sessions[i];
+                    var state = audioCtrl.State;
+                    if (state == AudioSessionState.AudioSessionStateExpired)
+                        continue;
+                    if (!MatchesAudioSession(audioCtrl, appId, friendly, pidNames))
+                        continue;
+
+                    bool isActive = state == AudioSessionState.AudioSessionStateActive;
+                    var simple = audioCtrl.SimpleAudioVolume;
+                    if (isActive || allowInactiveWrite)
+                    {
+                        if (setVol.HasValue)
+                            simple.Volume = Math.Clamp(setVol.Value, 0f, 1f);
+                        if (setMute.HasValue)
+                            simple.Mute = setMute.Value;
+                    }
+
+                    if (isActive && !activeMatched)
+                    {
+                        outVol = Math.Clamp(simple.Volume, 0f, 1f);
+                        outMute = simple.Mute;
+                        activeMatched = true;
+                    }
+                    else if (!activeMatched && !inactiveMatched)
+                    {
+                        outVol = Math.Clamp(simple.Volume, 0f, 1f);
+                        outMute = simple.Mute;
+                        inactiveMatched = true;
+                    }
+                }
+                catch { }
+            }
+        }
+        finally
+        {
+            (sessions as IDisposable)?.Dispose();
+            (sessionMgr as IDisposable)?.Dispose();
+        }
+
+        return (activeMatched, inactiveMatched, outVol, outMute);
     }
 
     private static bool MatchesAudioSession(
@@ -694,10 +841,29 @@ public sealed class MediaAudioEngine : IDisposable
         if (fLower.Contains("firefox") && hay.Contains("firefox")) return true;
         if (IsKnownFirefoxAumid(appId) && hay.Contains("firefox")) return true;
         if (fLower.Contains("opera") && hay.Contains("opera")) return true;
+        if (fLower.Contains("vivaldi") && hay.Contains("vivaldi")) return true;
+        if (fLower.Contains("zen") && ContainsWholeToken(hay, "zen")) return true;
+        if (fLower.Contains("floorp") && hay.Contains("floorp")) return true;
+        if (fLower.Contains("waterfox") && hay.Contains("waterfox")) return true;
+        if (fLower.Contains("librewolf") && hay.Contains("librewolf")) return true;
         if (fLower.Contains("apple") && (hay.Contains("applemusic") || hay.Contains("itunes"))) return true;
         if (fLower.Contains("tidal") && hay.Contains("tidal")) return true;
+        if (fLower.Contains("youtube music") && (hay.Contains("youtubemusic") || hay.Contains("youtube music") || hay.Contains("ytmusic") || hay.Contains("pear"))) return true;
+        if (fLower.Contains("deezer") && hay.Contains("deezer")) return true;
+        if (fLower.Contains("soundcloud") && hay.Contains("soundcloud")) return true;
+        if (fLower.Contains("qobuz") && hay.Contains("qobuz")) return true;
+        if (fLower.Contains("amazon") && hay.Contains("amazon")) return true;
         if (fLower.Contains("foobar") && hay.Contains("foobar")) return true;
         if (fLower.Contains("musicbee") && hay.Contains("musicbee")) return true;
+        if (fLower.Contains("aimp") && hay.Contains("aimp")) return true;
+        if (fLower.Contains("winamp") && hay.Contains("winamp")) return true;
+        if (fLower.Contains("cider") && hay.Contains("cider")) return true;
+        if (fLower.Contains("plexamp") && hay.Contains("plexamp")) return true;
+        if (fLower.Contains("dopamine") && hay.Contains("dopamine")) return true;
+        if (fLower.Contains("mediamonkey") && hay.Contains("mediamonkey")) return true;
+        if (fLower.Contains("potplayer") && hay.Contains("potplayer")) return true;
+        if (fLower.Contains("mpv") && ContainsWholeToken(hay, "mpv")) return true;
+        if (fLower.Contains("mpc") && hay.Contains("mpc-")) return true;
         if (fLower.Contains("vlc") && hay.Contains("vlc")) return true;
         if (fLower.Contains("discord") && hay.Contains("discord")) return true;
         if (fLower.Contains("media player") && hay.Contains("microsoft.media")) return true;
@@ -927,14 +1093,44 @@ public sealed class MediaAudioEngine : IDisposable
         if (fLower.Contains("firefox") || appLower.Contains("firefox")) candidates.Add("firefox");
         if (fLower.Contains("opera") || appLower.Contains("opera")) candidates.Add("opera");
         if (fLower.Contains("vivaldi") || appLower.Contains("vivaldi")) candidates.Add("vivaldi");
+        if (fLower.Contains("zen") || appLower.Contains("zen.")) candidates.Add("zen");
+        if (fLower.Contains("floorp") || appLower.Contains("floorp")) candidates.Add("floorp");
+        if (fLower.Contains("waterfox") || appLower.Contains("waterfox")) candidates.Add("waterfox");
+        if (fLower.Contains("librewolf") || appLower.Contains("librewolf")) candidates.Add("librewolf");
+        if (fLower.Contains("arc") || appLower.Contains("thebrowser")) candidates.Add("Arc");
         if (fLower.Contains("apple") || appLower.Contains("applemusic"))
         {
             candidates.Add("applemusic");
             candidates.Add("itunes");
         }
         if (fLower.Contains("tidal") || appLower.Contains("tidal")) candidates.Add("tidal");
+        if (fLower.Contains("youtube music") || appLower.Contains("youtubemusic") || appLower.Contains("ytmusic"))
+        {
+            candidates.Add("YouTube Music");
+            candidates.Add("youtube-music");
+            candidates.Add("ytmdesktop");
+        }
+        if (fLower.Contains("deezer") || appLower.Contains("deezer")) candidates.Add("Deezer");
+        if (fLower.Contains("soundcloud") || appLower.Contains("soundcloud")) candidates.Add("SoundCloud");
+        if (fLower.Contains("qobuz") || appLower.Contains("qobuz")) candidates.Add("Qobuz");
+        if (fLower.Contains("amazon") || appLower.Contains("amazon music")) candidates.Add("Amazon Music");
         if (fLower.Contains("foobar") || appLower.Contains("foobar")) candidates.Add("foobar2000");
         if (fLower.Contains("musicbee") || appLower.Contains("musicbee")) candidates.Add("musicbee");
+        if (fLower.Contains("aimp") || appLower.Contains("aimp")) candidates.Add("AIMP");
+        if (fLower.Contains("winamp") || appLower.Contains("winamp")) candidates.Add("winamp");
+        if (fLower.Contains("cider") || appLower.Contains("cider")) candidates.Add("Cider");
+        if (fLower.Contains("plexamp") || appLower.Contains("plexamp")) candidates.Add("Plexamp");
+        if (fLower.Contains("dopamine") || appLower.Contains("dopamine")) candidates.Add("Dopamine");
+        if (fLower.Contains("mediamonkey") || appLower.Contains("mediamonkey")) candidates.Add("MediaMonkey");
+        if (fLower.Contains("potplayer") || appLower.Contains("potplayer"))
+        {
+            candidates.Add("PotPlayerMini64");
+            candidates.Add("PotPlayerMini");
+            candidates.Add("PotPlayer64");
+        }
+        if (fLower.Contains("mpv") || appLower.Contains("mpv")) candidates.Add("mpv");
+        if (fLower.Contains("mpc-hc") || appLower.Contains("mpc-hc")) candidates.Add("mpc-hc64");
+        if (fLower.Contains("mpc-be") || appLower.Contains("mpc-be")) candidates.Add("mpc-be64");
         if (fLower.Contains("vlc") || appLower.Contains("vlc")) candidates.Add("vlc");
         if (fLower.Contains("discord") || appLower.Contains("discord")) candidates.Add("discord");
         if (fLower.Contains("media player") || appLower.Contains("zunemusic"))
@@ -1290,14 +1486,18 @@ public sealed class MediaAudioEngine : IDisposable
                 summaries.Add(new SessionSummary(c.AppId, c.FriendlyName, resolvedTitle, mediaType, isPlaying));
 
                 bool isSpotify = IsSpotifyApp(c.AppId, c.FriendlyName);
+                int priorityRank = GetAppPriorityRank(c.AppId, c.FriendlyName);
                 bool isPinned = _pinnedAppId is not null && string.Equals(c.AppId, _pinnedAppId, StringComparison.OrdinalIgnoreCase);
 
                 int score = 0;
                 if (isPinned) score += 50000;
                 if (isPlaying) score += 10000;
-                if (isSpotify) score += 400;
-                if (c.IsMusic) score += 200;
-                if (currentWinAppId is not null && string.Equals(c.AppId, currentWinAppId, StringComparison.OrdinalIgnoreCase)) score += 50;
+                if (priorityRank < int.MaxValue)
+                    score += Math.Max(700, 8000 - priorityRank * 30);
+                else if (isSpotify)
+                    score += 400;
+                if (priorityRank == int.MaxValue && c.IsMusic) score += 200;
+                if (priorityRank == int.MaxValue && currentWinAppId is not null && string.Equals(c.AppId, currentWinAppId, StringComparison.OrdinalIgnoreCase)) score += 50;
                 if (!string.IsNullOrWhiteSpace(resolvedTitle) && !string.Equals(resolvedTitle, c.FriendlyName, StringComparison.OrdinalIgnoreCase)) score += 20;
 
                 if (score > bestScore)
@@ -1621,8 +1821,21 @@ public sealed class MediaAudioEngine : IDisposable
 
     private SmtcAppRule? FindRule(string appId, string friendlyName)
     {
+        int idx = FindRuleIndex(appId, friendlyName);
         var rules = _settings.AppRules;
-        if (rules is null || rules.Count == 0) return null;
+        return idx >= 0 && rules is not null && idx < rules.Count ? rules[idx] : null;
+    }
+
+    private int GetAppPriorityRank(string appId, string friendlyName)
+    {
+        int idx = FindRuleIndex(appId, friendlyName);
+        return idx >= 0 ? idx : int.MaxValue;
+    }
+
+    private int FindRuleIndex(string appId, string friendlyName)
+    {
+        var rules = _settings.AppRules;
+        if (rules is null || rules.Count == 0) return -1;
         string appIdLower = appId.ToLowerInvariant();
         for (int i = 0; i < rules.Count; i++)
         {
@@ -1634,9 +1847,9 @@ public sealed class MediaAudioEngine : IDisposable
                 || (ruleIdNoExe.Length >= 4 && ContainsWholeToken(appIdLower, ruleIdNoExe.ToLowerInvariant()))
                 || (!string.IsNullOrEmpty(r.AppName) && (friendlyName.Equals(r.AppName, StringComparison.OrdinalIgnoreCase)
                     || (r.AppName.Length >= 4 && ContainsWholeToken(appIdLower, r.AppName.ToLowerInvariant())))))
-                return r;
+                return i;
         }
-        return null;
+        return -1;
     }
 
     private static bool IsKnownFirefoxAumid(string appId)
@@ -1664,7 +1877,12 @@ public sealed class MediaAudioEngine : IDisposable
             || IsKnownFirefoxAumid(appId)
             || lower.Contains("firefox")
             || lower.Contains("opera")
-            || lower.Contains("vivaldi");
+            || lower.Contains("vivaldi")
+            || ContainsWholeToken(lower, "zen")
+            || lower.Contains("floorp")
+            || lower.Contains("waterfox")
+            || lower.Contains("librewolf")
+            || ContainsWholeToken(lower, "arc");
     }
 
     private static bool EvaluateIsMusic(
@@ -1694,12 +1912,23 @@ public sealed class MediaAudioEngine : IDisposable
         return lower.Contains("spotify")
             || lower.Contains("applemusic")
             || lower.Contains("apple music")
+            || lower.Contains("itunes")
             || lower.Contains("tidal")
+            || lower.Contains("deezer")
+            || lower.Contains("soundcloud")
+            || lower.Contains("qobuz")
             || lower.Contains("zunemusic")
             || lower.Contains("foobar2000")
             || lower.Contains("musicbee")
             || lower.Contains("aimp")
+            || lower.Contains("winamp")
+            || lower.Contains("cider")
+            || lower.Contains("plexamp")
+            || lower.Contains("dopamine")
+            || lower.Contains("mediamonkey")
             || lower.Contains("amazon music")
+            || lower.Contains("youtubemusic")
+            || lower.Contains("youtube music")
             || lower.Contains("ytmusic");
     }
 
@@ -1712,6 +1941,11 @@ public sealed class MediaAudioEngine : IDisposable
         if (n.Contains("brave browser", StringComparison.OrdinalIgnoreCase)) return "Brave";
         if (n.Contains("mozilla firefox", StringComparison.OrdinalIgnoreCase)) return "Firefox";
         if (n.Contains("vlc media player", StringComparison.OrdinalIgnoreCase)) return "VLC";
+        if (n.Contains("youtube music", StringComparison.OrdinalIgnoreCase)) return "YouTube Music";
+        if (n.Contains("amazon music", StringComparison.OrdinalIgnoreCase)) return "Amazon Music";
+        if (n.Contains("potplayer", StringComparison.OrdinalIgnoreCase)) return "PotPlayer";
+        if (n.Contains("mpc-hc", StringComparison.OrdinalIgnoreCase)) return "MPC-HC";
+        if (n.Contains("mpc-be", StringComparison.OrdinalIgnoreCase)) return "MPC-BE";
         return n;
     }
 
@@ -1724,16 +1958,39 @@ public sealed class MediaAudioEngine : IDisposable
         string lower = appId.ToLowerInvariant();
         if (lower.Contains("spotify")) return "Spotify";
         if (lower.Contains("applemusic") || lower.Contains("apple music")) return "Apple Music";
+        if (lower.Contains("itunes")) return "iTunes";
         if (lower.Contains("tidal")) return "Tidal";
+        if (lower.Contains("youtubemusic") || lower.Contains("youtube music") || lower.Contains("ytmusic") || lower.Contains("pear-desktop")) return "YouTube Music";
+        if (lower.Contains("deezer")) return "Deezer";
+        if (lower.Contains("soundcloud")) return "SoundCloud";
+        if (lower.Contains("qobuz")) return "Qobuz";
+        if (lower.Contains("amazonmusic") || lower.Contains("amazon music")) return "Amazon Music";
+        if (lower.Contains("cider")) return "Cider";
+        if (lower.Contains("plexamp")) return "Plexamp";
+        if (lower.Contains("dopamine")) return "Dopamine";
+        if (lower.Contains("mediamonkey")) return "MediaMonkey";
+        if (lower.Contains("pocketcasts") || lower.Contains("pocket casts")) return "Pocket Casts";
         if (lower.Contains("brave")) return "Brave";
         if (lower.Contains("msedge")) return "Edge";
         if (lower.Contains("chrome")) return "Chrome";
         if (IsKnownFirefoxAumid(appId)) return "Firefox";
         if (lower.Contains("opera")) return "Opera";
+        if (lower.Contains("vivaldi")) return "Vivaldi";
+        if (lower.Contains("zen-browser") || ContainsWholeToken(lower, "zen")) return "Zen";
+        if (lower.Contains("floorp")) return "Floorp";
+        if (lower.Contains("waterfox")) return "Waterfox";
+        if (lower.Contains("librewolf")) return "LibreWolf";
+        if (lower.Contains("thebrowser") || ContainsWholeToken(lower, "arc")) return "Arc";
         if (lower.Contains("zunemusic")) return "Media Player";
         if (lower.Contains("vlc")) return "VLC";
+        if (lower.Contains("potplayer")) return "PotPlayer";
+        if (ContainsWholeToken(lower, "mpv")) return "mpv";
+        if (lower.Contains("mpc-hc")) return "MPC-HC";
+        if (lower.Contains("mpc-be")) return "MPC-BE";
         if (lower.Contains("foobar2000")) return "foobar2000";
         if (lower.Contains("musicbee")) return "MusicBee";
+        if (lower.Contains("aimp")) return "AIMP";
+        if (lower.Contains("winamp")) return "Winamp";
         if (lower.Contains("discord")) return "Discord";
 
         string raw = appId.Split('!')[0];
@@ -1826,6 +2083,7 @@ public sealed class MediaAudioEngine : IDisposable
                 }
             }
 
+            Interlocked.Exchange(ref _lastAudioPacketTicks, Environment.TickCount64);
             if (peak > 0.0015f)
             {
                 Interlocked.Exchange(ref _lastAudibleTicks, Environment.TickCount64);
@@ -1867,22 +2125,27 @@ public sealed class MediaAudioEngine : IDisposable
                 }
             }
 
+            bool packetsStale = Environment.TickCount64 - Interlocked.Read(ref _lastAudioPacketTicks) > 220;
             float bassAccum = 0f;
             int bassCount = Math.Min(3, barCount);
             for (int i = 0; i < barCount && i < destination.Length; i++)
             {
-                int start = _cachedBinStart[i];
-                int end = _cachedBinEnd[i];
+                float target = 0f;
+                if (!packetsStale)
+                {
+                    int start = _cachedBinStart[i];
+                    int end = _cachedBinEnd[i];
 
-                float peak = 0f;
-                for (int b = start; b < end; b++)
-                    if (_magnitudes[b] > peak) peak = _magnitudes[b];
+                    float peak = 0f;
+                    for (int b = start; b < end; b++)
+                        if (_magnitudes[b] > peak) peak = _magnitudes[b];
 
-                // Pink-noise treble tilt + logarithmic dB scaling so highs match bass/vocals dynamically
-                float tilt = 1f + 3.2f * ((float)i / Math.Max(1, barCount - 1));
-                float weighted = MathF.Max(0f, peak * tilt * sens);
-                float dbNorm = Math.Clamp((20f * MathF.Log10(weighted + 1e-4f) + 46f) / 42f, 0f, 1f);
-                float target = MathF.Pow(dbNorm, 1.25f);
+                    // Pink-noise treble tilt + logarithmic dB scaling so highs match bass/vocals dynamically
+                    float tilt = 1f + 3.2f * ((float)i / Math.Max(1, barCount - 1));
+                    float weighted = MathF.Max(0f, peak * tilt * sens);
+                    float dbNorm = Math.Clamp((20f * MathF.Log10(weighted + 1e-4f) + 46f) / 42f, 0f, 1f);
+                    target = MathF.Pow(dbNorm, 1.25f);
+                }
 
                 float prev = float.IsFinite(destination[i]) ? destination[i] : 0f;
                 float nextVal = prev + (target - prev) * (target > prev ? attack : decay);
