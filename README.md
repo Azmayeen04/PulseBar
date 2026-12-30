@@ -43,7 +43,6 @@ A featherweight, live-audio media pill & visualizer for Windows 10 and 11 — pu
 - **Quick controls everywhere**: inline transport, tray menu preset cycler, wheel volume, live output device readout, and keyboard shortcuts (`Space`, `←/→`, `Ctrl+←/→`, `↑/↓`, `M`, `Tab`, `Ctrl+C`).
 - **Backup & restore**: one-click JSON export/import in Settings, plus built-in diagnostics when you need them.
 
-=======
 ---
 
 ## Get PulseBar
