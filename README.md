@@ -30,18 +30,15 @@ A featherweight, live-audio media pill & visualizer for Windows 10 and 11 — pu
 - **Crisp in Dark & Light mode** — tuned surfaces, hairline edges, and readable contrast whether your desktop is midnight-sleek or bright daylight.
 - **Respects your taskbar** — slides away with auto-hide, steps aside for Start / `Win+A` / Alt+Tab / fullscreen games, and sleeps quietly when audio pauses.
 - **Built for real setups** — Spotify, Apple Music, Tidal, YouTube Music, Deezer, SoundCloud, foobar2000, MusicBee, AIMP, VLC, Pocket Casts, Edge, Chrome, Brave, Firefox, Vivaldi, Zen, and more.
-
-<p align="center">
-  <img width="330" height="286" alt="PulseBar media flyout card" src="https://github.com/user-attachments/assets/e16d8b37-6aac-4586-9528-ac96b78fb8d8" />
-</p>
-
-## Highlights
-
 - **7 visualizer presets** reacting smoothly to live WASAPI loopback audio — from tight studio bars to vinyl horizon and neon wave.
 - **5 preview card themes**: **Translucent Glass**, **Album Tint** (live album-color gradient with adjustable **Tint Strength**), **Match Pill**, **Clear Frost**, and **Midnight Solid** — with compact mode and custom corner rounding.
 - **Auto-hide native**: slides in lockstep with the Windows taskbar, stays open while a card or menu is active, and keeps out of the way of fullscreen apps and shell overlays.
 - **Quick controls everywhere**: inline transport, tray menu preset cycler, wheel volume, live output device readout, and keyboard shortcuts (`Space`, `←/→`, `Ctrl+←/→`, `↑/↓`, `M`, `Tab`, `Ctrl+C`).
 - **Backup & restore**: one-click JSON export/import in Settings, plus built-in diagnostics when you need them.
+
+<p align="center">
+  <img width="330" height="286" alt="PulseBar media flyout card" src="https://github.com/user-attachments/assets/e16d8b37-6aac-4586-9528-ac96b78fb8d8" />
+</p>
 
 ---
 
