@@ -137,6 +137,12 @@ jobs:
           ManifestType: installer
           ManifestVersion: 1.10.0
           EOF
+      - name: Upload WinGet Manifests Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: winget-manifests
+          path: Azmayeen04.PulseBar*.yaml
+          retention-days: 90
       - name: Attach to GitHub Release
         uses: softprops/action-gh-release@v3
         with:
@@ -149,11 +155,11 @@ jobs:
 
             Verify downloads against `SHA256SUMS-*.txt`. First launch may show Windows Defender SmartScreen because community builds are unsigned (**More info → Run anyway**).
 
-            *WinGet 1.10.0 manifest files (`Azmayeen04.PulseBar*.yaml`) are attached for submitting updates to `microsoft/winget-pkgs`.*
+            ### Fresh-install defaults note
+            New installs now default **Hide in fullscreen apps** to **On**, **Battery Saver eco mode** to **On**, and **Double-click action** to **Off** (faster single-click). Existing users updating from earlier versions keep their saved preferences.
           files: |
             PulseBar-win-x64-Portable.zip
             PulseBar-win-arm64-Portable.zip
             PulseBar-win-x64-Standard.zip
             PulseBar-win-arm64-Standard.zip
             SHA256SUMS-*.txt
-            Azmayeen04.PulseBar*.yaml

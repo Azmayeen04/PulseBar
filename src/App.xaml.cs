@@ -71,9 +71,6 @@ public partial class App : Application
     private static int _dispatcherCrashCount;
     private static long _dispatcherCrashWindowStart;
     public static int ShowExistingMessage { get; private set; }
-    public static bool ForceOverlayFallback { get; private set; }
-    private static long _recreateWindowStartTicks;
-    private static int _recreateCount;
     private static DispatcherTimer? _recreateTimer;
     private static readonly IntPtr HWND_BROADCAST = new(0xffff);
 
@@ -96,19 +93,6 @@ public partial class App : Application
         app.Dispatcher.BeginInvoke(() =>
         {
             if (app.Dispatcher.HasShutdownStarted) return;
-            long now = Environment.TickCount64;
-            if (now - _recreateWindowStartTicks > 30_000)
-            {
-                _recreateWindowStartTicks = now;
-                _recreateCount = 0;
-            }
-            _recreateCount++;
-            if (_recreateCount >= 2 && !ForceOverlayFallback)
-            {
-                ForceOverlayFallback = true;
-                AppLog.WriteError("Repeated Explorer host destruction detected; switching to Overlay Fallback mode.");
-            }
-
             _recreateTimer?.Stop();
             int polls = 0;
             _recreateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
@@ -120,8 +104,6 @@ public partial class App : Application
                 {
                     _recreateTimer?.Stop();
                     _recreateTimer = null;
-                    if (tray == IntPtr.Zero)
-                        ForceOverlayFallback = true;
                     var win = new MainWindow();
                     app.MainWindow = win;
                     win.Show();

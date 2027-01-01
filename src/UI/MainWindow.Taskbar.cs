@@ -347,7 +347,7 @@ public partial class MainWindow
         _zOrderTimer.Stop();
         if (_userHidden || _fullscreenHidden || _isDragging || _displayOff || _isOffscreenHidden || _targetOpacity <= 0.05)
             return;
-        if (!_isEmbeddedInTaskbar && _trayHwnd != IntPtr.Zero && IsWindowAbove(_trayHwnd, _hwnd))
+        if (_trayHwnd != IntPtr.Zero && IsWindowAbove(_trayHwnd, _hwnd))
         {
             _zOrderDirty = false;
             _lastTopmostGuardTicks = Environment.TickCount64;
@@ -532,15 +532,6 @@ public partial class MainWindow
             return;
         }
 
-        bool wantEmbedded = ShouldUseEmbeddedHost();
-        if (wantEmbedded != _isEmbeddedInTaskbar)
-        {
-            if (wantEmbedded)
-                TryAttachToTaskbar();
-            else
-                DetachFromTaskbar();
-        }
-
         // Only start high-frequency VSync when the taskbar is actually hidden (waking) or actively sliding
         bool autoHideActive = _settings.AutoHideWithTaskbar && (IsTaskbarAutoHideEnabled() || _isOffscreenHidden || _wasTrayHidden || _isTaskbarSliding);
         bool cursorNearEdge = false;
@@ -570,17 +561,18 @@ public partial class MainWindow
             _guardTimer.Interval = TimeSpan.FromMilliseconds(desiredGuardMs);
         }
 
-        bool trayAboveNow = !_isEmbeddedInTaskbar && _trayHwnd != IntPtr.Zero && IsWindowAbove(_trayHwnd, _hwnd);
+        bool floatingNow = IsFloatingDesktopWidget();
+        bool trayAboveNow = !floatingNow && _trayHwnd != IntPtr.Zero && IsWindowAbove(_trayHwnd, _hwnd);
         bool needZCheck = _zOrderDirty || trayAboveNow || (nowTicks - _lastZOrderSafetyTicks >= 2500);
-        bool blockedByShellOverlay = !trayAboveNow && IsAltTabOrShellOverlayActive();
-        if (!skipFullscreenZOrder && (trayAboveNow || nowTicks >= _shellSettleUntilTicks) && !blockedByShellOverlay && !_isOffscreenHidden && _targetOpacity > 0.05 && needZCheck && (trayAboveNow || nowTicks - _lastTopmostGuardTicks >= 150))
+        bool blockedByShellOverlay = !floatingNow && !trayAboveNow && IsAltTabOrShellOverlayActive();
+        if (!skipFullscreenZOrder && (floatingNow || trayAboveNow || nowTicks >= _shellSettleUntilTicks) && !blockedByShellOverlay && !_isOffscreenHidden && _targetOpacity > 0.05 && needZCheck && (trayAboveNow || nowTicks - _lastTopmostGuardTicks >= 150))
         {
             if (trayAboveNow)
                 _zOrderDirty = true;
             _lastTopmostGuardTicks = nowTicks;
             if (nowTicks - _lastZOrderSafetyTicks >= 2500)
                 _lastZOrderSafetyTicks = nowTicks;
-            if (_zOrderDirty)
+            if (_zOrderDirty || floatingNow)
             {
                 _zOrderDirty = false;
                 EnsureTopmostAboveTaskbar(force: false);
@@ -708,17 +700,8 @@ public partial class MainWindow
         bool hiddenNow = _animOpacity <= 0.03;
         _isOffscreenHidden = hiddenNow;
 
-        // Skip RootGrid.Clip layout dirtying while completely invisible or clipped natively as a WS_CHILD
-        if (_isEmbeddedInTaskbar)
-        {
-            if (RootGrid.Clip is not null)
-            {
-                _lastClipH = -1;
-                _lastClipW = -1;
-                RootGrid.Clip = null;
-            }
-        }
-        else if (!hiddenNow && !IsManualPositionOutsideTaskbar() && _animY + h > mon.Bottom)
+        // Skip RootGrid.Clip layout dirtying while completely invisible
+        if (!hiddenNow && !IsManualPositionOutsideTaskbar() && _animY + h > mon.Bottom)
         {
             double visibleH = Math.Max(0, mon.Bottom - _animY);
             double clipW = w + 4;
@@ -742,26 +725,23 @@ public partial class MainWindow
         {
             int targetX = (int)Math.Round(_animX * _dpiScaleX);
             int targetY = (int)Math.Round(_animY * _dpiScaleY);
-            IntPtr zInsert = (_isEmbeddedInTaskbar && _trayHwnd != IntPtr.Zero && IsWindow(_trayHwnd))
-                ? HWND_TOP
-                : ResolveOverlayInsertAfter(out _);
-            if (_isEmbeddedInTaskbar && _trayHwnd != IntPtr.Zero && IsWindow(_trayHwnd))
-            {
-                var clientPt = new POINT { X = targetX, Y = targetY };
-                if (!ScreenToClient(_trayHwnd, ref clientPt))
-                {
-                    AppLog.WriteError("ScreenToClient failed while updating embedded taskbar coordinates; skipping move.");
-                    return;
-                }
-                targetX = clientPt.X;
-                targetY = clientPt.Y;
-            }
+            bool floatingNow = IsFloatingDesktopWidget();
             bool needInitialReveal = (forceShow || Visibility != Visibility.Visible) && !_userHidden && !_fullscreenHidden;
             if (needInitialReveal)
             {
                 if (Visibility != Visibility.Visible)
                     Visibility = Visibility.Visible;
-                SetWindowPos(_hwnd, zInsert, targetX, targetY, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (forceShow ? SWP_SHOWWINDOW : 0u));
+                if (floatingNow)
+                {
+                    SetWindowPos(_hwnd, IntPtr.Zero, targetX, targetY, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | (forceShow ? SWP_SHOWWINDOW : 0u));
+                    ForceWin32NonTopmost();
+                    PlaceBehindNormalApps();
+                }
+                else
+                {
+                    IntPtr zInsert = ResolveOverlayInsertAfter(out _);
+                    SetWindowPos(_hwnd, zInsert, targetX, targetY, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (forceShow ? SWP_SHOWWINDOW : 0u));
+                }
                 _lastPhysX = targetX;
                 _lastPhysY = targetY;
             }
@@ -909,10 +889,10 @@ public partial class MainWindow
             restTargetTop = restAnchorTop + (effTrayH - h) * 0.5 + _settings.OffsetY;
         }
 
-        double minY = (_settings.DockSlot == "manual" && !_isEmbeddedInTaskbar)
+        double minY = _settings.DockSlot == "manual"
             ? SystemParameters.VirtualScreenTop
             : mon.Top;
-        double maxRestY = (_settings.DockSlot == "manual" && !_isEmbeddedInTaskbar)
+        double maxRestY = _settings.DockSlot == "manual"
             ? Math.Max(minY, SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - h)
             : above
                 ? Math.Max(minY, screenBottom - effTrayH - h - 6)
@@ -924,7 +904,7 @@ public partial class MainWindow
 
         if (_settings.AutoHideWithTaskbar)
         {
-            bool floatingOnDesktop = _settings.DockSlot == "manual" && IsManualPositionOutsideTaskbar();
+            bool floatingOnDesktop = IsFloatingDesktopWidget();
             if (floatingOnDesktop)
             {
                 _wasHoldingFlyout = false;
@@ -1026,7 +1006,7 @@ public partial class MainWindow
                     : Math.Max(92.0, w);
                 double compactNeedW = compactW + gap * 2;
 
-                bool isLeftAligned = _isEmbeddedInTaskbar || _settings.TaskbarAlignment == "left" || ResolveIsTaskbarLeftAligned();
+                bool isLeftAligned = _settings.TaskbarAlignment == "left" || ResolveIsTaskbarLeftAligned();
                 if (isLeftAligned)
                 {
                     // Classic native taskbar widget placement: left of system tray when clear of open app icons.
@@ -1168,6 +1148,91 @@ public partial class MainWindow
         }
     }
 
+    private bool IsFloatingDesktopWidget() =>
+        _settings.DockSlot == "manual" && IsManualPositionOutsideTaskbar();
+
+    private void ForceWin32NonTopmost()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        IntPtr curOwner = GetWindow(_hwnd, GW_OWNER);
+        if (curOwner != IntPtr.Zero)
+            SetTrayOwnerHandle(IntPtr.Zero, force: true);
+
+        bool win32Topmost = (GetWindowLong(_hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        if (!win32Topmost && !Topmost)
+            return;
+
+        // Direct Win32 HWND_NOTOPMOST demotion (no SWP_NOOWNERZORDER) bypasses WPF's cached Topmost bool
+        // and reliably moves an unowned window out of the topmost band on Windows 10/11.
+        _lastDemoteOk = SetWindowPos(_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        _lastDemoteErr = _lastDemoteOk ? 0 : Marshal.GetLastWin32Error();
+        if (Topmost)
+            Topmost = false;
+    }
+
+    private string ReadWindowClassSafe(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero) return "none";
+        var sb = new StringBuilder(128);
+        return GetClassName(hWnd, sb, sb.Capacity) > 0 ? sb.ToString() : "unknown";
+    }
+
+    private void PlaceBehindNormalApps()
+    {
+        if (_hwnd == IntPtr.Zero || _isDragging) return;
+        if ((GetWindowLong(_hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0)
+        {
+            _lastPlacedBelowClass = "blocked-topmost";
+            return;
+        }
+        IntPtr shell = GetShellWindow();
+        if (shell != IntPtr.Zero && IsWindow(shell))
+        {
+            // Walk upward from the desktop shell to find the lowest visible uncloaked non-topmost app window.
+            // Slotting directly below it keeps the widget strictly above the wallpaper and strictly behind all apps.
+            IntPtr cur = shell;
+            IntPtr targetInsertAfter = IntPtr.Zero;
+            for (int i = 0; i < 64; i++)
+            {
+                cur = GetWindow(cur, GW_HWNDPREV);
+                if (cur == IntPtr.Zero) break;
+                if (cur == _hwnd)
+                {
+                    targetInsertAfter = IntPtr.Zero;
+                    _lastPlacedBelowClass = "already-below-apps";
+                    break;
+                }
+                GetWindowThreadProcessId(cur, out uint pid);
+                if (pid == _ownPid) continue;
+                if (!IsWindowVisible(cur)) continue;
+                int ex = GetWindowLong(cur, GWL_EXSTYLE);
+                if ((ex & (WS_EX_TOPMOST | WS_EX_TOOLWINDOW)) != 0) continue;
+                if (IsDesktopWindowClass(cur)) continue;
+                if (DwmGetWindowAttribute(cur, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
+                    continue;
+                if (!GetWindowRect(cur, out RECT wr) || (wr.Right - wr.Left) < 40 || (wr.Bottom - wr.Top) < 40)
+                    continue;
+                targetInsertAfter = cur;
+                break;
+            }
+            if (targetInsertAfter != IntPtr.Zero)
+            {
+                bool ok = SetWindowPos(_hwnd, targetInsertAfter, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                _lastPlacedBelowClass = ok
+                    ? ReadWindowClassSafe(targetInsertAfter)
+                    : $"fail:{Marshal.GetLastWin32Error()}:{ReadWindowClassSafe(targetInsertAfter)}";
+            }
+            else if (_lastPlacedBelowClass != "already-below-apps")
+            {
+                _lastPlacedBelowClass = "no-apps-above-shell";
+            }
+        }
+        else
+        {
+            _lastPlacedBelowClass = "no-shell-window";
+        }
+    }
+
     private bool IsManualPositionOutsideTaskbar()
     {
         if (!_settings.CustomTopOffset.HasValue && !_settings.CustomLeft.HasValue)
@@ -1194,210 +1259,29 @@ public partial class MainWindow
         return false;
     }
 
-    private bool ShouldUseEmbeddedHost()
-    {
-        if (App.ForceOverlayFallback || _embedFailedForCurrentTray || _isDragging || _userHidden)
-            return false;
-        if (!string.Equals(_settings.TaskbarHostMode, "embedded", StringComparison.OrdinalIgnoreCase))
-            return false;
-        if (_settings.DockSlot == "above-taskbar" || _settings.DockMode == "above-taskbar")
-            return false;
-        if (IsManualPositionOutsideTaskbar())
-            return false;
-        return _trayHwnd != IntPtr.Zero && IsWindow(_trayHwnd);
-    }
-
-    private bool TryAttachToTaskbar()
-    {
-        if (_hwnd == IntPtr.Zero || !ShouldUseEmbeddedHost())
-        {
-            DetachFromTaskbar();
-            return false;
-        }
-        if (_isEmbeddedInTaskbar && _embeddedParentHwnd == _trayHwnd && IsChild(_trayHwnd, _hwnd))
-            return true;
-        if (_isEmbeddedInTaskbar && _embeddedParentHwnd != _trayHwnd)
-            DetachFromTaskbar();
-        if (!IsWindowVisible(_trayHwnd))
-        {
-            _hostStatusReason = "Overlay Fallback (Waiting for taskbar)";
-            _settingsWindow?.SetHostStatus(GetHostStatusText());
-            return false;
-        }
-
-        try
-        {
-            _savedWinStyle = GetWindowLong(_hwnd, GWL_STYLE);
-            _savedWinExStyle = GetWindowLong(_hwnd, GWL_EXSTYLE);
-            int childStyle = (_savedWinStyle & ~WS_POPUP) | WS_CHILD | WS_CLIPSIBLINGS;
-            if (!_userHidden && !_fullscreenHidden)
-                childStyle |= WS_VISIBLE;
-            int childExStyle = (_savedWinExStyle & ~WS_EX_TOPMOST) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-
-            // Compute resting slot BEFORE attaching so the window lands in place with zero flash at (0,0)
-            _cachedMonTrayHwnd = IntPtr.Zero;
-            UpdateCachedDpi();
-            _isEmbeddedInTaskbar = true;
-            ComputeTaskbarTargets();
-            _animInitialized = true;
-            _animX = _targetX;
-            _animY = _targetY;
-            _animOpacity = _targetOpacity;
-
-            var clientPt = new POINT
-            {
-                X = (int)Math.Round(_animX * _dpiScaleX),
-                Y = (int)Math.Round(_animY * _dpiScaleY)
-            };
-            ScreenToClient(_trayHwnd, ref clientPt);
-
-            // Clear cross-process owner before reparenting as WS_CHILD
-            SetTrayOwnerHandle(IntPtr.Zero);
-            SetWindowLong(_hwnd, GWL_STYLE, childStyle);
-            SetWindowLong(_hwnd, GWL_EXSTYLE, childExStyle);
-            IntPtr prevParent = SetParent(_hwnd, _trayHwnd);
-            int setParentErr = prevParent == IntPtr.Zero ? Marshal.GetLastWin32Error() : 0;
-
-            if (!IsChild(_trayHwnd, _hwnd))
-            {
-                _isEmbeddedInTaskbar = false;
-                int err = setParentErr != 0 ? setParentErr : Marshal.GetLastWin32Error();
-                _hostStatusReason = $"Overlay Fallback (SetParent error {err})";
-                AppLog.WriteError($"SetParent taskbar embed failed (Win32 {err}), falling back to overlay.");
-                SetWindowLong(_hwnd, GWL_STYLE, _savedWinStyle);
-                SetWindowLong(_hwnd, GWL_EXSTYLE, _savedWinExStyle);
-                SetParent(_hwnd, IntPtr.Zero);
-                _embedFailedForCurrentTray = true;
-                _settingsWindow?.SetHostStatus(GetHostStatusText());
-                return false;
-            }
-
-            _wasEmbeddedForRecovery = true;
-            _embeddedParentHwnd = _trayHwnd;
-            _hostStatusReason = "Taskbar-Attached (WS_CHILD)";
-            _lastPhysX = clientPt.X;
-            _lastPhysY = clientPt.Y;
-            _bridgeHwnd = FindWindowExW(_trayHwnd, IntPtr.Zero, "Windows.UI.Composition.DesktopWindowContentBridge", null);
-            _rebarHwnd = FindWindowExW(_trayHwnd, IntPtr.Zero, "ReBarWindow32", null);
-            _notifyHwnd = FindWindowExW(_trayHwnd, IntPtr.Zero, "TrayNotifyWnd", null);
-            uint showFlag = (!_userHidden && !_fullscreenHidden) ? SWP_SHOWWINDOW : 0u;
-            SetWindowPos(_hwnd, HWND_TOP, clientPt.X, clientPt.Y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED | showFlag);
-            ApplyVisualSettings();
-            _lastPhysX = int.MinValue;
-            _lastPhysY = int.MinValue;
-            _ = Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(InvalidateVisual));
-            _settingsWindow?.SetHostStatus(GetHostStatusText());
-            AppLog.Write("Embedded MainWindow inside taskbar (WS_CHILD | WS_CLIPSIBLINGS, native chrome).");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _isEmbeddedInTaskbar = false;
-            _hostStatusReason = "Overlay Fallback (Attach exception)";
-            AppLog.WriteError("TryAttachToTaskbar", ex);
-            _embedFailedForCurrentTray = true;
-            DetachFromTaskbar();
-            _settingsWindow?.SetHostStatus(GetHostStatusText());
-            return false;
-        }
-    }
-
-    private void DetachFromTaskbar(bool clearRecovery = true, int? restorePhysX = null, int? restorePhysY = null)
-    {
-        if (!_isEmbeddedInTaskbar)
-        {
-            if (clearRecovery) _wasEmbeddedForRecovery = false;
-            UpdateOverlayStatusReason();
-            return;
-        }
-        _isEmbeddedInTaskbar = false;
-        _isPillHovered = false;
-        _autoCompactForSpace = false;
-        if (clearRecovery) _wasEmbeddedForRecovery = false;
-        _embeddedParentHwnd = IntPtr.Zero;
-        if (_hwnd == IntPtr.Zero || !IsWindow(_hwnd)) return;
-        try
-        {
-            SetParent(_hwnd, IntPtr.Zero);
-            int restoreStyle = ((_savedWinStyle != 0 ? _savedWinStyle : GetWindowLong(_hwnd, GWL_STYLE)) & ~(WS_CHILD | WS_CLIPSIBLINGS)) | WS_POPUP;
-            if (!_userHidden && !_fullscreenHidden)
-                restoreStyle |= WS_VISIBLE;
-            int restoreExStyle = (_savedWinExStyle != 0 ? _savedWinExStyle : GetWindowLong(_hwnd, GWL_EXSTYLE)) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
-            SetWindowLong(_hwnd, GWL_STYLE, restoreStyle);
-            SetWindowLong(_hwnd, GWL_EXSTYLE, restoreExStyle);
-            _cachedMonTrayHwnd = IntPtr.Zero;
-            UpdateCachedDpi();
-            _lastPhysX = int.MinValue;
-            _lastPhysY = int.MinValue;
-            _zOrderDirty = true;
-            SyncTrayOwner();
-            uint showFlag = (!_userHidden && !_fullscreenHidden) ? SWP_SHOWWINDOW : 0u;
-            bool hasRestorePos = restorePhysX.HasValue && restorePhysY.HasValue;
-            uint posFlag = hasRestorePos ? 0u : SWP_NOMOVE;
-            SetWindowPos(
-                _hwnd,
-                HWND_TOPMOST,
-                hasRestorePos ? restorePhysX!.Value : 0,
-                hasRestorePos ? restorePhysY!.Value : 0,
-                0,
-                0,
-                posFlag | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOOWNERZORDER | showFlag);
-            if (!_preparedForShutdown)
-            {
-                ApplyVisualSettings();
-                _ = Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(InvalidateVisual));
-                UpdateOverlayStatusReason();
-                _settingsWindow?.SetHostStatus(GetHostStatusText());
-            }
-        }
-        catch (Exception ex)
-        {
-            AppLog.WriteError("DetachFromTaskbar", ex);
-        }
-    }
-
-    private void UpdateOverlayStatusReason()
-    {
-        if (_isEmbeddedInTaskbar)
-            _hostStatusReason = "Taskbar-Attached (Experimental · WS_CHILD)";
-        else if (App.ForceOverlayFallback)
-            _hostStatusReason = "Overlay Fallback (Explorer restarts)";
-        else if (!string.Equals(_settings.TaskbarHostMode, "embedded", StringComparison.OrdinalIgnoreCase))
-            _hostStatusReason = "Overlay (Recommended)";
-        else if (_settings.DockSlot == "above-taskbar" || _settings.DockMode == "above-taskbar")
-            _hostStatusReason = "Overlay Fallback (Above Taskbar)";
-        else if (IsManualPositionOutsideTaskbar())
-            _hostStatusReason = "Overlay Fallback (Manual position)";
-        else if (_trayHwnd != IntPtr.Zero && IsWindow(_trayHwnd) && !IsWindowVisible(_trayHwnd))
-            _hostStatusReason = "Overlay Fallback (Waiting for taskbar)";
-        else if (_embedFailedForCurrentTray)
-        {
-            if (!_hostStatusReason.StartsWith("Overlay Fallback (SetParent", StringComparison.Ordinal) &&
-                !_hostStatusReason.StartsWith("Overlay Fallback (Attach exception", StringComparison.Ordinal) &&
-                !_hostStatusReason.StartsWith("Overlay Fallback (Taskbar rejected", StringComparison.Ordinal))
-                _hostStatusReason = "Overlay Fallback (Attach unavailable)";
-        }
-        else
-            _hostStatusReason = "Overlay Fallback (Temporary)";
-    }
-
-    public string GetHostStatusText()
-    {
-        UpdateOverlayStatusReason();
-        return _hostStatusReason;
-    }
-
     public string BuildDiagnosticsReport()
     {
         var sb = new StringBuilder();
         sb.AppendLine($"PulseBar Diagnostics ({DateTime.Now:yyyy-MM-dd HH:mm:ss})");
+        sb.AppendLine("Note: Review before posting publicly — audio device names and error log paths may include your Windows username.");
         sb.AppendLine($"OS: {Environment.OSVersion}");
-        sb.AppendLine($"Host Status: {GetHostStatusText()}");
-        sb.AppendLine($"Config Host Mode: {_settings.TaskbarHostMode} | DockSlot: {_settings.DockSlot} | TargetMonitor: {_settings.TargetMonitor}");
-        sb.AppendLine($"Embedded: {_isEmbeddedInTaskbar} | ForceFallback: {App.ForceOverlayFallback} | TrayValid: {_trayHwnd != IntPtr.Zero && IsWindow(_trayHwnd)}");
-        sb.AppendLine($"DPI: {_dpiScaleX:F2}x / {_dpiScaleY:F2}x | FullscreenHidden: {_fullscreenHidden} | UserHidden: {_userHidden} | Offscreen: {_isOffscreenHidden}");
+        sb.AppendLine($"Host Mode: Overlay | DockSlot: {_settings.DockSlot} | TargetMonitor: {_settings.TargetMonitor}");
+        sb.AppendLine($"TrayValid: {_trayHwnd != IntPtr.Zero && IsWindow(_trayHwnd)} | DPI: {_dpiScaleX:F2}x / {_dpiScaleY:F2}x");
+        int exStyleNow = _hwnd != IntPtr.Zero ? GetWindowLong(_hwnd, GWL_EXSTYLE) : 0;
+        bool diagTopmost = (exStyleNow & WS_EX_TOPMOST) != 0;
+        IntPtr diagOwner = _hwnd != IntPtr.Zero ? GetWindow(_hwnd, GW_OWNER) : IntPtr.Zero;
+        IntPtr fgNow = GetForegroundWindow();
+        bool sameMonAsFg = false;
+        if (_hwnd != IntPtr.Zero && fgNow != IntPtr.Zero)
+            sameMonAsFg = MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(fgNow, MONITOR_DEFAULTTONEAREST);
+        bool trayAboveSelf = _trayHwnd != IntPtr.Zero && _hwnd != IntPtr.Zero && IsWindowAbove(_trayHwnd, _hwnd);
+        sb.AppendLine($"FullscreenHidden: {_fullscreenHidden} | UserHidden: {_userHidden} | Offscreen: {_isOffscreenHidden} | Float: {IsFloatingDesktopWidget()} | Topmost: {diagTopmost} (WPF={Topmost})");
+        sb.AppendLine($"Owner: 0x{diagOwner.ToInt64():X} ({ReadWindowClassSafe(diagOwner)}, err={_lastOwnerErr}) | ExStyle: 0x{exStyleNow:X} | TrayAbove: {trayAboveSelf}");
+        sb.AppendLine($"Demote: ok={_lastDemoteOk}, err={_lastDemoteErr} | PlacedBelow: {_lastPlacedBelowClass} | Shell: {ReadWindowClassSafe(GetShellWindow())}");
+        sb.AppendLine($"FgClass: {ReadWindowClassSafe(fgNow)} | FgSameMon: {sameMonAsFg} | FgFS: {IsRealFullscreenActive()} | LockPos: {_settings.LockPosition}");
         var (diagX, diagY) = GetWidgetScreenOriginDip();
         sb.AppendLine($"TrayH: {_lastStableTrayHeight:F1} | AutoHide: {IsTaskbarAutoHideEnabled()} | HideFS: {_settings.Performance.HideOnFullscreen} | TrayHidden: {_wasTrayHidden} | Pos: {diagX:F0},{diagY:F0} ({ActualWidth:F0}x{ActualHeight:F0})");
+        sb.AppendLine($"CustomPos: L={_settings.CustomLeft?.ToString("F1") ?? "null"}, TopOff={_settings.CustomTopOffset?.ToString("F1") ?? "null"} | Clicks: PillDbl={_settings.DoubleClickAction}, Tray={_settings.TrayClickAction}, TrayDbl={_settings.TrayDoubleClickAction}");
         long privateMb = 0;
         try
         {
@@ -1433,42 +1317,34 @@ public partial class MainWindow
         return (Left, Top);
     }
 
+    private void PrimeOverlayZOrderAfterReveal()
+    {
+        SyncTrayOwner();
+        if (!IsFloatingDesktopWidget() && !IsAltTabOrShellOverlayActive() && _hwnd != IntPtr.Zero && !_userHidden && !_fullscreenHidden)
+        {
+            SetWindowPos(_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+        }
+        EnsureTopmostAboveTaskbar(force: true);
+        if (!IsFloatingDesktopWidget())
+        {
+            _zOrderWatchUntilTicks = Environment.TickCount64 + 1500;
+            StartVSyncBurst(1500);
+        }
+    }
+
     private void EnsureTopmostAboveTaskbar(bool force = false)
     {
         if (_hwnd == IntPtr.Zero || _userHidden || _fullscreenHidden || Visibility != Visibility.Visible || _isOffscreenHidden)
             return;
 
-        if (_isEmbeddedInTaskbar)
+        if (IsFloatingDesktopWidget())
         {
-            if (!IsChild(_trayHwnd, _hwnd))
-            {
-                if (_trayHwnd == IntPtr.Zero || !IsWindow(_trayHwnd))
-                {
-                    _isEmbeddedInTaskbar = false;
-                    _embeddedParentHwnd = IntPtr.Zero;
-                    // Keep _wasEmbeddedForRecovery armed so OnClosed recreates after Explorer dies
-                }
-                else
-                {
-                    _embedEjectCount++;
-                    if (_embedEjectCount >= 2)
-                    {
-                        _embedFailedForCurrentTray = true;
-                        _hostStatusReason = "Overlay Fallback (Taskbar rejected attach)";
-                        AppLog.WriteError("Explorer ejected attached child repeatedly; staying in overlay fallback for this taskbar.");
-                    }
-                    DetachFromTaskbar(clearRecovery: _embedEjectCount >= 2);
-                }
-                return;
-            }
-            bool bridgeAbove =
-                (_bridgeHwnd != IntPtr.Zero && IsWindow(_bridgeHwnd) && IsWindowAbove(_bridgeHwnd, _hwnd)) ||
-                (_rebarHwnd != IntPtr.Zero && IsWindow(_rebarHwnd) && IsWindowAbove(_rebarHwnd, _hwnd)) ||
-                (_notifyHwnd != IntPtr.Zero && IsWindow(_notifyHwnd) && IsWindowAbove(_notifyHwnd, _hwnd));
-            if (force || bridgeAbove)
-                SetWindowPos(_hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            ForceWin32NonTopmost();
+            PlaceBehindNormalApps();
             return;
         }
+        if (!Topmost) Topmost = true;
 
         long nowTicks = Environment.TickCount64;
         bool lostTopmost = (GetWindowLong(_hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0;
@@ -1503,26 +1379,37 @@ public partial class MainWindow
 
     private void SyncTrayOwner()
     {
-        if (_hwnd == IntPtr.Zero || _isEmbeddedInTaskbar)
+        if (_hwnd == IntPtr.Zero)
         {
             _ownerTrayHwnd = IntPtr.Zero;
             return;
         }
-        bool floating = _settings.DockSlot == "manual" && IsManualPositionOutsideTaskbar();
+        bool floating = IsFloatingDesktopWidget();
         IntPtr desired = (!floating && _trayHwnd != IntPtr.Zero && IsWindow(_trayHwnd))
             ? _trayHwnd
             : IntPtr.Zero;
-        SetTrayOwnerHandle(desired);
+        bool ownerMismatch = GetWindow(_hwnd, GW_OWNER) != desired;
+        SetTrayOwnerHandle(desired, force: ownerMismatch);
+        if (floating)
+            ForceWin32NonTopmost();
+        else if (!Topmost)
+            Topmost = true;
     }
 
-    private void SetTrayOwnerHandle(IntPtr desired)
+    private void SetTrayOwnerHandle(IntPtr desired, bool force = false)
     {
-        if (_hwnd == IntPtr.Zero || _ownerTrayHwnd == desired) return;
+        if (_hwnd == IntPtr.Zero || (!force && _ownerTrayHwnd == desired)) return;
         _ownerTrayHwnd = desired;
         if (IntPtr.Size == 8)
+        {
             SetWindowLongPtr64(_hwnd, GWL_HWNDPARENT, desired);
+            _lastOwnerErr = Marshal.GetLastWin32Error();
+        }
         else
+        {
             SetWindowLong32(_hwnd, GWL_HWNDPARENT, desired.ToInt32());
+            _lastOwnerErr = Marshal.GetLastWin32Error();
+        }
     }
 
     private bool IsAltTabOrShellOverlayActive()
@@ -1656,8 +1543,6 @@ public partial class MainWindow
         RefreshMonitorCache(force: true);
         if (!_userHidden)
         {
-            if (ShouldUseEmbeddedHost())
-                TryAttachToTaskbar();
             SetClickThrough(false);
             ApplyPowerEcoState();
             StartVSyncBurst(600);
@@ -1675,11 +1560,12 @@ public partial class MainWindow
         GetWindowThreadProcessId(fg, out uint fgPid);
         if (fgPid == _ownPid) return false;
 
-        if (_trayHwnd != IntPtr.Zero)
+        IntPtr refMonHwnd = IsFloatingDesktopWidget() && _hwnd != IntPtr.Zero ? _hwnd : _trayHwnd;
+        if (refMonHwnd != IntPtr.Zero)
         {
             IntPtr fgMon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
-            IntPtr trayMon = MonitorFromWindow(_trayHwnd, MONITOR_DEFAULTTONEAREST);
-            if (fgMon != IntPtr.Zero && trayMon != IntPtr.Zero && fgMon != trayMon)
+            IntPtr targetMon = MonitorFromWindow(refMonHwnd, MONITOR_DEFAULTTONEAREST);
+            if (fgMon != IntPtr.Zero && targetMon != IntPtr.Zero && fgMon != targetMon)
                 return false;
         }
         if (IsShellPopupWindow(fg) || IsShellHostProcess(fgPid))

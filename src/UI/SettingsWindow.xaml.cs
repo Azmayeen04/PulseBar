@@ -68,12 +68,13 @@ public partial class SettingsWindow : Window
             FlyoutThemeBox.ItemsSource = null;
             DockSlotBox.ItemsSource = null;
             TargetMonitorBox.ItemsSource = null;
-            HostModeBox.ItemsSource = null;
             ThemeBox.ItemsSource = null;
             RuleTypeBox.ItemsSource = null;
             ScrollActionBox.ItemsSource = null;
             RightClickActionBox.ItemsSource = null;
             DoubleClickActionBox.ItemsSource = null;
+            TraySingleClickActionBox.ItemsSource = null;
+            TrayDoubleClickActionBox.ItemsSource = null;
             PresetBox.ItemsSource = null;
             ModeBox.ItemsSource = null;
             ColorModeBox.ItemsSource = null;
@@ -116,12 +117,6 @@ public partial class SettingsWindow : Window
             new OptionItem("cursor", "Follow Mouse Display"),
         };
 
-        HostModeBox.ItemsSource = new[]
-        {
-            new OptionItem("overlay", "Overlay (Recommended)"),
-            new OptionItem("embedded", "Taskbar-Attached (Experimental · Win 10)"),
-        };
-
         ThemeBox.ItemsSource = new[]
         {
             new OptionItem("auto", "Auto (Match Windows)"),
@@ -159,6 +154,30 @@ public partial class SettingsWindow : Window
             new OptionItem("next-track", "Next Track"),
             new OptionItem("open-app", "Open Active App"),
             new OptionItem("settings", "Open Settings"),
+        };
+
+        TraySingleClickActionBox.ItemsSource = new[]
+        {
+            new OptionItem("toggle-widget", "Show / Hide Pill"),
+            new OptionItem("toggle-flyout", "Open / Close Player Card"),
+            new OptionItem("play-pause", "Play / Pause"),
+            new OptionItem("next-track", "Next Track"),
+            new OptionItem("open-app", "Open Active App"),
+            new OptionItem("settings", "Open Settings"),
+            new OptionItem("menu", "Open Context Menu"),
+            new OptionItem("off", "Off"),
+        };
+
+        TrayDoubleClickActionBox.ItemsSource = new[]
+        {
+            new OptionItem("off", "Off (Fast single-click)"),
+            new OptionItem("toggle-widget", "Show / Hide Pill"),
+            new OptionItem("toggle-flyout", "Open / Close Player Card"),
+            new OptionItem("play-pause", "Play / Pause"),
+            new OptionItem("next-track", "Next Track"),
+            new OptionItem("open-app", "Open Active App"),
+            new OptionItem("settings", "Open Settings"),
+            new OptionItem("menu", "Open Context Menu"),
         };
 
         ModeBox.ItemsSource = new[]
@@ -227,22 +246,11 @@ public partial class SettingsWindow : Window
 
     private void LoadControlsFromState()
     {
-        string normalizedAesthetic = _settings.Aesthetic is "windhawk-fluentglass" or "fluent-mica" or "obsidian-glass" or "ambient-strip" or "borderless"
-            ? _settings.Aesthetic
-            : "windhawk-fluentglass";
-        AestheticBox.SelectedValue = normalizedAesthetic;
+        AestheticBox.SelectedValue = SettingsSanitizer.NormalizeAesthetic(_settings.Aesthetic);
         WidgetOpacitySlider.Value = Math.Clamp(Math.Round((_settings.WidgetOpacity <= 0 ? 0.70 : _settings.WidgetOpacity) * 100), 15, 100);
         WidgetWidthSlider.Value = Math.Clamp(Math.Round(_settings.WidgetMaxWidth <= 0 ? 250 : _settings.WidgetMaxWidth), 160, 420);
         FontScaleSlider.Value = Math.Clamp(Math.Round((_settings.FontScale <= 0 ? 1.0 : _settings.FontScale) * 100), 85, 145);
-        string normalizedFlyoutTheme = _settings.FlyoutTheme switch
-        {
-            "acrylic" => "album-tint",
-            "solid" => "obsidian",
-            "auto" => "translucent",
-            "album-tint" or "clear-frost" or "obsidian" or "translucent" or "match-pill" => _settings.FlyoutTheme,
-            _ => "translucent",
-        };
-        FlyoutThemeBox.SelectedValue = normalizedFlyoutTheme;
+        FlyoutThemeBox.SelectedValue = SettingsSanitizer.NormalizeFlyoutTheme(_settings.FlyoutTheme, allowMatchPill: true);
         FlyoutOpacitySlider.Value = Math.Clamp(Math.Round((_settings.FlyoutOpacity <= 0 ? 0.48 : _settings.FlyoutOpacity) * 100), 15, 100);
         FlyoutTintStrengthSlider.Value = Math.Clamp(Math.Round((double.IsFinite(_settings.FlyoutTintStrength) ? _settings.FlyoutTintStrength : 0.60) * 100), 0, 100);
         FlyoutCornerRadiusSlider.Value = Math.Clamp(Math.Round(_settings.FlyoutCornerRadius <= 0 ? 10 : _settings.FlyoutCornerRadius), 6, 20);
@@ -252,11 +260,12 @@ public partial class SettingsWindow : Window
         ShowFlyoutOutputCheck.IsChecked = _settings.ShowFlyoutOutput;
         DockSlotBox.SelectedValue = _settings.DockSlot;
         TargetMonitorBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.TargetMonitor) ? "primary" : _settings.TargetMonitor;
-        HostModeBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.TaskbarHostMode) ? "overlay" : _settings.TaskbarHostMode;
         ThemeBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.TaskbarTheme) ? "auto" : _settings.TaskbarTheme;
         ScrollActionBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.ScrollAction) ? "switch-session" : _settings.ScrollAction;
         RightClickActionBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.RightClickAction) ? "menu" : _settings.RightClickAction;
         DoubleClickActionBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.DoubleClickAction) ? "off" : _settings.DoubleClickAction;
+        TraySingleClickActionBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.TrayClickAction) ? "toggle-widget" : _settings.TrayClickAction;
+        TrayDoubleClickActionBox.SelectedValue = string.IsNullOrWhiteSpace(_settings.TrayDoubleClickAction) ? "off" : _settings.TrayDoubleClickAction;
         OffsetXSlider.Value = _settings.OffsetX;
         OffsetYSlider.Value = _settings.OffsetY;
         ShowTextCheck.IsChecked = _settings.ShowTrackText;
@@ -276,7 +285,6 @@ public partial class SettingsWindow : Window
         TrayCopyTrackCheck.IsChecked = tm.ShowCopyTrack;
         TrayFilterCheck.IsChecked = tm.ShowFilter;
         TrayDockCheck.IsChecked = tm.ShowDock;
-        TrayHostModeCheck.IsChecked = tm.ShowHostMode;
         TrayAutoStartCheck.IsChecked = tm.ShowAutoStart;
         TrayResetPosCheck.IsChecked = tm.ShowResetPosition;
         RefreshHotkeyButtons();
@@ -327,14 +335,6 @@ public partial class SettingsWindow : Window
         PresetBox.SelectedValue = updated.ActivePresetId;
         LoadActivePresetControls();
         UpdateLabels();
-        _loading = false;
-    }
-
-    public void RefreshHostMode(WidgetSettings updated)
-    {
-        _loading = true;
-        _settings = updated;
-        HostModeBox.SelectedValue = string.IsNullOrWhiteSpace(updated.TaskbarHostMode) ? "overlay" : updated.TaskbarHostMode;
         _loading = false;
     }
 
@@ -845,7 +845,7 @@ public partial class SettingsWindow : Window
             DockSlot = slot,
             DockMode = locked ? _settings.DockMode : (slot == "above-taskbar" ? "above-taskbar" : "on-taskbar"),
             TargetMonitor = locked ? _settings.TargetMonitor : (TargetMonitorBox.SelectedValue as string ?? _settings.TargetMonitor),
-            TaskbarHostMode = HostModeBox.SelectedValue as string ?? _settings.TaskbarHostMode,
+            TaskbarHostMode = "overlay",
             CustomLeft = switchedFromManual ? null : _settings.CustomLeft,
             CustomTop = switchedFromManual ? null : _settings.CustomTop,
             CustomTopOffset = switchedFromManual ? null : _settings.CustomTopOffset,
@@ -853,6 +853,8 @@ public partial class SettingsWindow : Window
             ScrollAction = ScrollActionBox.SelectedValue as string ?? _settings.ScrollAction,
             RightClickAction = RightClickActionBox.SelectedValue as string ?? _settings.RightClickAction,
             DoubleClickAction = DoubleClickActionBox.SelectedValue as string ?? _settings.DoubleClickAction,
+            TrayClickAction = TraySingleClickActionBox.SelectedValue as string ?? _settings.TrayClickAction,
+            TrayDoubleClickAction = TrayDoubleClickActionBox.SelectedValue as string ?? _settings.TrayDoubleClickAction,
             OffsetX = locked ? _settings.OffsetX : OffsetXSlider.Value,
             OffsetY = locked ? _settings.OffsetY : OffsetYSlider.Value,
             ShowTrackText = showText,
@@ -870,7 +872,7 @@ public partial class SettingsWindow : Window
                 ShowCopyTrack = TrayCopyTrackCheck.IsChecked == true,
                 ShowFilter = TrayFilterCheck.IsChecked == true,
                 ShowDock = TrayDockCheck.IsChecked == true,
-                ShowHostMode = TrayHostModeCheck.IsChecked == true,
+                ShowHostMode = false,
                 ShowAutoStart = TrayAutoStartCheck.IsChecked == true,
                 ShowResetPosition = TrayResetPosCheck.IsChecked == true,
             },
@@ -963,12 +965,6 @@ public partial class SettingsWindow : Window
         _loading = false;
     }
 
-    public void SetHostStatus(string status)
-    {
-        if (HostStatusText is not null)
-            HostStatusText.Text = $"Host: {status}";
-    }
-
     private void OnOpenDataFolderClick(object sender, RoutedEventArgs e)
     {
         try
@@ -1001,7 +997,7 @@ public partial class SettingsWindow : Window
                 FileName = $"pulsebar-backup-{DateTime.Now:yyyyMMdd}.json",
             };
             if (dlg.ShowDialog(this) != true) return;
-            var bundle = new BackupBundle("2.0.1", _settings, _presets);
+            var bundle = new BackupBundle("2.0.2", _settings, _presets);
             string json = JsonSerializer.Serialize(bundle, BackupWriteJsonOpts);
             File.WriteAllText(dlg.FileName, json);
             MessageBox.Show(this, "Settings and presets exported successfully.", "PulseBar Backup", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1039,66 +1035,11 @@ public partial class SettingsWindow : Window
                 MessageBoxResult.No);
             if (confirm != MessageBoxResult.Yes) return;
 
-            var cleanPresets = bundle.Presets?
-                .Where(p => p is not null && !string.IsNullOrWhiteSpace(p.Id))
-                .Select(p => p with
-                {
-                    BarCount = Math.Clamp(p.BarCount <= 0 ? 16 : p.BarCount, 4, 48),
-                    BarWidth = Math.Clamp(double.IsFinite(p.BarWidth) && p.BarWidth > 0 ? p.BarWidth : 3, 1.5, 10),
-                    BarGap = Math.Clamp(double.IsFinite(p.BarGap) && p.BarGap >= 0 ? p.BarGap : 2, 0, 8),
-                    Sensitivity = Math.Clamp(double.IsFinite(p.Sensitivity) && p.Sensitivity > 0 ? p.Sensitivity : 1.15, 0.3, 3.0),
-                    Smoothing = Math.Clamp(double.IsFinite(p.Smoothing) ? p.Smoothing : 0.72, 0.15, 0.95),
-                })
-                .ToList();
-            if (cleanPresets is { Count: > 0 })
-                _presets = cleanPresets;
-
-            string importedTheme = (bundle.Settings.FlyoutTheme ?? "translucent").Trim().ToLowerInvariant() switch
-            {
-                "acrylic" => "album-tint",
-                "solid" => "obsidian",
-                "auto" => "translucent",
-                "album-tint" or "clear-frost" or "obsidian" or "translucent" or "match-pill" => bundle.Settings.FlyoutTheme!.Trim().ToLowerInvariant(),
-                _ => "translucent",
-            };
-            string activePresetId = _presets.Any(p => p.Id == bundle.Settings.ActivePresetId)
-                ? bundle.Settings.ActivePresetId
-                : (_presets.Count > 0 ? _presets[0].Id : "fluent-spectrum");
-            double wOpacity = double.IsFinite(bundle.Settings.WidgetOpacity) && bundle.Settings.WidgetOpacity > 0
-                ? Math.Clamp(bundle.Settings.WidgetOpacity, 0.15, 1.0)
-                : 0.7;
-            double fOpacity = double.IsFinite(bundle.Settings.FlyoutOpacity) && bundle.Settings.FlyoutOpacity > 0
-                ? Math.Clamp(bundle.Settings.FlyoutOpacity, 0.15, 1.0)
-                : 0.48;
-            double fTint = double.IsFinite(bundle.Settings.FlyoutTintStrength)
-                ? Math.Clamp(bundle.Settings.FlyoutTintStrength, 0.0, 1.0)
-                : 0.60;
-            double fScale = double.IsFinite(bundle.Settings.FontScale) && bundle.Settings.FontScale > 0
-                ? Math.Clamp(bundle.Settings.FontScale, 0.85, 1.45)
-                : 1.0;
-            double maxW = double.IsFinite(bundle.Settings.WidgetMaxWidth) && bundle.Settings.WidgetMaxWidth > 0
-                ? Math.Clamp(bundle.Settings.WidgetMaxWidth, 160.0, 420.0)
-                : 250.0;
-            double flyoutR = double.IsFinite(bundle.Settings.FlyoutCornerRadius) && bundle.Settings.FlyoutCornerRadius > 0
-                ? Math.Clamp(bundle.Settings.FlyoutCornerRadius, 6.0, 20.0)
-                : 10.0;
+            if (bundle.Presets is { Count: > 0 })
+                _presets = SettingsSanitizer.SanitizePresets(bundle.Presets);
 
             _loading = true;
-            _settings = bundle.Settings with
-            {
-                ActivePresetId = activePresetId,
-                FlyoutTheme = importedTheme,
-                WidgetOpacity = wOpacity,
-                FlyoutOpacity = fOpacity,
-                FlyoutTintStrength = fTint,
-                FontScale = fScale,
-                WidgetMaxWidth = maxW,
-                FlyoutCornerRadius = flyoutR,
-                Performance = bundle.Settings.Performance ?? new PerformanceConfig(),
-                TrayMenu = bundle.Settings.TrayMenu ?? new TrayMenuConfig(),
-                Hotkeys = bundle.Settings.Hotkeys ?? new HotkeyConfig(),
-                AppRules = bundle.Settings.AppRules?.Where(r => r is not null && !string.IsNullOrWhiteSpace(r.AppId)).ToList() ?? [],
-            };
+            _settings = SettingsSanitizer.SanitizeSettings(bundle.Settings, _presets);
             ApplyWindowTheme(MainWindow.ResolveIsLightTheme(_settings.TaskbarTheme));
             LoadControlsFromState();
             _loading = false;

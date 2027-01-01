@@ -23,10 +23,6 @@ namespace PulseBar;
 
 public partial class MainWindow
 {
-    private bool UsesSeamlessTaskbarChrome() =>
-        _isEmbeddedInTaskbar &&
-        _settings.Aesthetic is "windhawk-fluentglass" or "borderless";
-
     private static Color BlendColor(Color a, Color b, double amount)
     {
         double t = Math.Clamp(amount, 0.0, 1.0);
@@ -43,19 +39,6 @@ public partial class MainWindow
         if (!ReferenceEquals(TaskbarProgressTrack.Background, desiredTrackBrush))
             TaskbarProgressTrack.Background = desiredTrackBrush;
         double opacityFactor = Math.Clamp(_settings.WidgetOpacity <= 0 ? 0.70 : _settings.WidgetOpacity, 0.15, 1.0);
-
-        if (UsesSeamlessTaskbarChrome())
-        {
-            PillContainer.Opacity = _settings.Aesthetic == "borderless"
-                ? opacityFactor
-                : 1.0;
-            PillContainer.Background = _isPillHovered ? _attachedHoverBgBrush : Brushes.Transparent;
-            PillContainer.BorderBrush = Brushes.Transparent;
-            PillContainer.BorderThickness = new Thickness(0);
-            BeatGlowRing.Opacity = 0;
-            _glowDirty = false;
-            return;
-        }
 
         if (_settings.Aesthetic == "borderless")
         {
@@ -140,7 +123,7 @@ public partial class MainWindow
             ? artSz * 0.5
             : _settings.Aesthetic == "ambient-strip"
                 ? Math.Round(4.0 * fs)
-                : Math.Round((_isEmbeddedInTaskbar ? 5.5 : 6.5) * fs);
+                : Math.Round(6.5 * fs);
         ArtFrame.Width = artSz;
         ArtFrame.Height = artSz;
         ArtFrame.CornerRadius = new CornerRadius(artR);
@@ -155,7 +138,7 @@ public partial class MainWindow
         Visualizer.Height = vizH;
         Visualizer.Margin = new Thickness(0);
 
-        double btnSz = Math.Round((_isEmbeddedInTaskbar ? 24.0 : 25.0) * fs);
+        double btnSz = Math.Round(25.0 * fs);
         double iconSz = Math.Round(11.5 * fs);
         InlineControlsPanel.Margin = new Thickness(Math.Round(7.0 * fs), 0, 0, 0);
         InlineDivider.Height = Math.Round(16.0 * fs);
@@ -170,33 +153,20 @@ public partial class MainWindow
         InlineNextBtn.Height = btnSz;
         InlineNextBtn.FontSize = iconSz;
 
-        bool seamlessBarRoom = _settings.ShowTaskbarProgress && (_settings.Aesthetic == "borderless" || UsesSeamlessTaskbarChrome());
+        bool seamlessBarRoom = _settings.ShowTaskbarProgress && _settings.Aesthetic == "borderless";
         double topPadAdj = seamlessBarRoom ? Math.Round(1.0 * fs) : Math.Round(2.0 * fs);
         double botPadAdj = seamlessBarRoom ? Math.Round(4.0 * fs) : Math.Round(2.0 * fs);
-        double padL = Math.Round((_isEmbeddedInTaskbar ? 6.0 : 7.0) * fs);
+        double padL = Math.Round(7.0 * fs);
         double padR = InlineControlsPanel.Visibility == Visibility.Visible
-            ? Math.Round((_isEmbeddedInTaskbar ? 4.0 : 5.0) * fs)
+            ? Math.Round(5.0 * fs)
             : padL;
 
-        double cornerR;
-        if (_isEmbeddedInTaskbar)
-        {
-            double maxInnerH = Math.Clamp(Math.Round(_lastStableTrayHeight - 8.0), 28, 46);
-            PillContainer.Padding = new Thickness(padL, seamlessBarRoom ? Math.Round(1.0 * fs) : Math.Round(1.5 * fs), padR, seamlessBarRoom ? Math.Round(3.5 * fs) : Math.Round(1.5 * fs));
-            cornerR = _settings.Aesthetic == "ambient-strip" ? 2.0 : _settings.Aesthetic == "obsidian-glass" ? Math.Round(maxInnerH * 0.5) : Math.Round(5.0 * fs);
-            PillContainer.CornerRadius = new CornerRadius(cornerR);
-            BeatGlowRing.CornerRadius = new CornerRadius(cornerR);
-            Height = Math.Clamp(Math.Round(38.0 * fs), 28, maxInnerH);
-        }
-        else
-        {
-            double targetH = Math.Clamp(Math.Round(38.0 * fs), 33, 56);
-            PillContainer.Padding = new Thickness(padL, topPadAdj, padR, botPadAdj);
-            cornerR = _settings.Aesthetic == "ambient-strip" ? 2.0 : _settings.Aesthetic == "obsidian-glass" ? Math.Round(targetH * 0.5) : Math.Round(9.0 * fs);
-            PillContainer.CornerRadius = new CornerRadius(cornerR);
-            BeatGlowRing.CornerRadius = new CornerRadius(cornerR);
-            Height = targetH;
-        }
+        double targetH = Math.Clamp(Math.Round(38.0 * fs), 33, 56);
+        PillContainer.Padding = new Thickness(padL, topPadAdj, padR, botPadAdj);
+        double cornerR = _settings.Aesthetic == "ambient-strip" ? 2.0 : _settings.Aesthetic == "obsidian-glass" ? Math.Round(targetH * 0.5) : Math.Round(9.0 * fs);
+        PillContainer.CornerRadius = new CornerRadius(cornerR);
+        BeatGlowRing.CornerRadius = new CornerRadius(cornerR);
+        Height = targetH;
         ApplyProgressBarGeometry(cornerR, fs);
         TrackPanel.Margin = new Thickness(Math.Round(8.0 * fs), 0, Math.Round(8.0 * fs), 0);
         UpdateTaskbarProgressUi(forceQuery: false);
@@ -230,7 +200,6 @@ public partial class MainWindow
         ArtistText.Foreground = CreateFrozenBrush(isLight ? Color.FromRgb(51, 65, 85) : Color.FromRgb(184, 196, 212));
         InlineDivider.Background = CreateFrozenBrush(isLight ? Color.FromArgb(52, 15, 23, 42) : Color.FromArgb(40, 255, 255, 255));
         Resources["PillHoverBg"] = CreateFrozenBrush(isLight ? Color.FromArgb(32, 15, 23, 42) : Color.FromArgb(30, 255, 255, 255));
-        _attachedHoverBgBrush = CreateFrozenBrush(isLight ? Color.FromArgb(28, 15, 23, 42) : Color.FromArgb(24, 255, 255, 255));
         InlinePrevBtn.Foreground = TitleText.Foreground;
         InlinePlayBtn.Foreground = TitleText.Foreground;
         InlineNextBtn.Foreground = TitleText.Foreground;
@@ -275,7 +244,7 @@ public partial class MainWindow
 
     private void OnBassEnergySampled(float bass)
     {
-        if (_isOffscreenHidden || Visibility != Visibility.Visible || !_settings.BeatEdgeGlow || !_isPlayingCurrent || UsesSeamlessTaskbarChrome() || _settings.Aesthetic == "borderless" || _settings.Aesthetic == "ambient-strip" || _settings.Performance.LowGpuFlatMode || _lastTrack is null)
+        if (_isOffscreenHidden || Visibility != Visibility.Visible || !_settings.BeatEdgeGlow || !_isPlayingCurrent || _settings.Aesthetic == "borderless" || _settings.Aesthetic == "ambient-strip" || _settings.Performance.LowGpuFlatMode || _lastTrack is null)
         {
             if (_glowDirty)
             {
@@ -409,7 +378,7 @@ public partial class MainWindow
     private void ApplyProgressBarGeometry(double cornerR, double fs)
     {
         bool isAmbient = _settings.Aesthetic == "ambient-strip";
-        bool noVisibleBox = _settings.Aesthetic == "borderless" || UsesSeamlessTaskbarChrome();
+        bool noVisibleBox = _settings.Aesthetic == "borderless";
         double bottom = (isAmbient || noVisibleBox) ? 0.0 : 1.0;
         double leftInset;
         double rightInset;
@@ -446,7 +415,7 @@ public partial class MainWindow
 
     private void SyncAmbientStripBorder()
     {
-        if (_settings.Aesthetic != "ambient-strip" || UsesSeamlessTaskbarChrome()) return;
+        if (_settings.Aesthetic != "ambient-strip") return;
         var desired = TaskbarProgressTrack.Visibility == Visibility.Visible
             ? new Thickness(0)
             : new Thickness(0, 0, 0, 2);

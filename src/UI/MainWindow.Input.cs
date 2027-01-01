@@ -71,6 +71,41 @@ public partial class MainWindow
         _trayAdded = false;
     }
 
+    private void OnTraySingleClickTimerTick(object? sender, EventArgs e)
+    {
+        _traySingleClickTimer?.Stop();
+        string action = string.IsNullOrWhiteSpace(_settings.TrayClickAction) ? "toggle-widget" : _settings.TrayClickAction;
+        ExecuteTrayAction(action);
+    }
+
+    private void ExecuteTrayAction(string? action)
+    {
+        switch (action)
+        {
+            case "toggle-widget":
+                ToggleVisibility();
+                break;
+            case "toggle-flyout":
+                ToggleFlyoutAtWidget();
+                break;
+            case "play-pause":
+                _ = _engine.TogglePlayPauseAsync();
+                break;
+            case "next-track":
+                _ = _engine.NextTrackAsync();
+                break;
+            case "open-app":
+                _ = Task.Run(() => _engine.FocusOrLaunchActiveApp());
+                break;
+            case "settings":
+                OpenSettingsWindow();
+                break;
+            case "menu":
+                ShowContextMenu(fromTray: true);
+                break;
+        }
+    }
+
     private ContextMenuWindow EnsureContextMenuWindow()
     {
         if (_contextMenuWindow is not null) return _contextMenuWindow;
@@ -79,7 +114,6 @@ public partial class MainWindow
             OpenSettingsWindow,
             ToggleFilterMode,
             CycleDockSlot,
-            ToggleHostMode,
             ToggleAutoStart,
             ResetPosition,
             () => { PrepareForShutdown(); Application.Current.Shutdown(); },
@@ -111,7 +145,7 @@ public partial class MainWindow
         Color accent = _lastTrack?.PrimaryColor ?? Color.FromRgb(59, 130, 246);
         string activePresetName = _presets.FirstOrDefault(p => p.Id == _settings.ActivePresetId)?.Name ?? "Default";
         menu.ApplyTheme(isLight, _settings.Aesthetic, _settings.Performance.LowGpuFlatMode, fs, accent);
-        menu.UpdateState(_settings, _userHidden, IsAutoStartEnabled(), _isEmbeddedInTaskbar, _lastTrack, activePresetName, _lastAppMuted, _lastAppVolAvailable);
+        menu.UpdateState(_settings, _userHidden, IsAutoStartEnabled(), _lastTrack, activePresetName, _lastAppMuted, _lastAppVolAvailable);
         _ = Task.Run(() =>
         {
             try
@@ -427,10 +461,6 @@ public partial class MainWindow
             _dragLastPhysY = wr.Top;
 
             _flyoutWindow?.HideFlyout();
-            if (_isEmbeddedInTaskbar)
-            {
-                DetachFromTaskbar(clearRecovery: false, restorePhysX: wr.Left, restorePhysY: wr.Top);
-            }
             SetClickThrough(false);
             if (Visibility != Visibility.Visible) Visibility = Visibility.Visible;
             if (Opacity < 0.99) Opacity = 1.0;
@@ -511,7 +541,7 @@ public partial class MainWindow
 
     private void OnWidgetLostMouseCapture(object sender, MouseEventArgs e)
     {
-        // Reparenting out of WS_CHILD or DPI transitions can drop WPF capture while the button is still held.
+        // DPI transitions can drop WPF capture while the button is still held.
         // Keep dragging via _dragTimer until the physical button is released.
         if (_isDragging && !_finishingDrag && !IsPrimaryMouseButtonDown())
             FinishManualDrag();
@@ -557,14 +587,9 @@ public partial class MainWindow
             _finishingDrag = false;
             _lastPhysX = int.MinValue;
             _lastPhysY = int.MinValue;
-            if (ShouldUseEmbeddedHost())
-                TryAttachToTaskbar();
             SyncTrayOwner();
-            UpdateOverlayStatusReason();
-            _settingsWindow?.SetHostStatus(GetHostStatusText());
             SyncWithTaskbar(forceShow: true);
-            if (!_isEmbeddedInTaskbar)
-                EnsureTopmostAboveTaskbar(force: true);
+            EnsureTopmostAboveTaskbar(force: true);
         }
     }
 
@@ -762,7 +787,6 @@ public partial class MainWindow
 
         _settingsWindow = new SettingsWindow(_settings, _presets, ApplyLiveCustomization, ResetAllToDefaults, BuildDiagnosticsReport);
         _settingsWindow.SetHotkeyConflicts(_failedHotkeys);
-        _settingsWindow.SetHostStatus(GetHostStatusText());
         _settingsWindow.Closed += (_, _) =>
         {
             _settingsWindow = null;
@@ -785,7 +809,6 @@ public partial class MainWindow
         }
 
         bool monitorChanged = !string.Equals(prev.TargetMonitor, updatedSettings.TargetMonitor, StringComparison.OrdinalIgnoreCase);
-        bool hostModeChanged = !string.Equals(prev.TaskbarHostMode, updatedSettings.TaskbarHostMode, StringComparison.OrdinalIgnoreCase);
         bool dockChanged = !string.Equals(prev.DockSlot, updatedSettings.DockSlot, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(prev.DockMode, updatedSettings.DockMode, StringComparison.OrdinalIgnoreCase);
         bool offsetXChanged = Math.Abs(prev.OffsetX - updatedSettings.OffsetX) > 0.01;
@@ -825,20 +848,11 @@ public partial class MainWindow
         }
         if (engineChanged)
             _engine.UpdateSettings(_settings);
-        if (hostModeChanged || dockChanged || monitorChanged)
-        {
-            if (!App.ForceOverlayFallback)
-                _embedFailedForCurrentTray = false;
-        }
         if (monitorChanged)
         {
             _uiaMetrics = null;
             _lastValidLeft = null;
             InstallTaskbarHook();
-            if (ShouldUseEmbeddedHost())
-                TryAttachToTaskbar();
-            else
-                DetachFromTaskbar();
             _ = RefreshTaskbarMetricsAsync().ContinueWith(_ => Dispatcher.BeginInvoke(() => SyncWithTaskbar(forceShow: true)));
         }
         else
@@ -849,18 +863,12 @@ public partial class MainWindow
                 (_settings.DockSlot is "auto" or "inside-start" || _uiaMetrics is null);
             if (needUiaRefresh)
                 _uiaMetrics = null;
-            if (ShouldUseEmbeddedHost())
-                TryAttachToTaskbar();
-            else
-                DetachFromTaskbar();
             SyncTrayOwner();
             SyncWithTaskbar(forceShow: true);
-            if (!_isEmbeddedInTaskbar)
-                EnsureTopmostAboveTaskbar(force: true);
+            EnsureTopmostAboveTaskbar(force: true);
             if (needUiaRefresh)
                 _ = RefreshTaskbarMetricsAsync().ContinueWith(_ => Dispatcher.BeginInvoke(() => SyncWithTaskbar(forceShow: true)));
         }
-        _settingsWindow?.SetHostStatus(GetHostStatusText());
     }
 
     private (WidgetSettings Settings, List<VisualizerPreset> Presets) ResetAllToDefaults()
@@ -912,8 +920,6 @@ public partial class MainWindow
             _lastPhysX = int.MinValue;
             _lastPhysY = int.MinValue;
             UpdateCachedDpi();
-            if (ShouldUseEmbeddedHost())
-                TryAttachToTaskbar();
             SetClickThrough(false);
             _animInitialized = false;
             ApplyPowerEcoState();
@@ -984,26 +990,6 @@ public partial class MainWindow
             Clipboard.SetText(formatted);
         }
         catch { }
-    }
-
-    private void ToggleHostMode()
-    {
-        string next = string.Equals(_settings.TaskbarHostMode, "embedded", StringComparison.OrdinalIgnoreCase)
-            ? "overlay"
-            : "embedded";
-        _settings = _settings with { TaskbarHostMode = next };
-        if (string.Equals(next, "embedded", StringComparison.OrdinalIgnoreCase) && !App.ForceOverlayFallback)
-            _embedFailedForCurrentTray = false;
-        SaveSettings();
-        if (ShouldUseEmbeddedHost())
-            TryAttachToTaskbar();
-        else
-            DetachFromTaskbar();
-        SyncWithTaskbar(forceShow: true);
-        if (!_isEmbeddedInTaskbar)
-            EnsureTopmostAboveTaskbar(force: true);
-        _settingsWindow?.RefreshHostMode(_settings);
-        _settingsWindow?.SetHostStatus(GetHostStatusText());
     }
 
     private void CycleDockSlot()
@@ -1149,11 +1135,17 @@ public partial class MainWindow
             _uiaMetrics = null;
         _settingsWindow?.RefreshDockSlot(_settings);
         SaveSettings();
-        _ = RefreshTaskbarMetricsAsync().ContinueWith(_ => Dispatcher.BeginInvoke(() => SyncWithTaskbar(forceShow: true)));
+        _ = RefreshTaskbarMetricsAsync().ContinueWith(_ => Dispatcher.BeginInvoke(() =>
+        {
+            SyncTrayOwner();
+            SyncWithTaskbar(forceShow: true);
+            EnsureTopmostAboveTaskbar(force: true);
+        }));
     }
 
     private void SaveSettings()
     {
+        if (_settingsReadBlocked) return;
         _pendingSaveSettings = true;
         _saveTimer.Stop();
         _saveTimer.Start();
@@ -1161,6 +1153,7 @@ public partial class MainWindow
 
     private void SavePresets()
     {
+        if (_presetsReadBlocked) return;
         _pendingSavePresets = true;
         _saveTimer.Stop();
         _saveTimer.Start();
@@ -1171,7 +1164,7 @@ public partial class MainWindow
         string? settingsJson = null;
         string? presetsJson = null;
 
-        if (_pendingSaveSettings)
+        if (_pendingSaveSettings && !_settingsReadBlocked)
         {
             _pendingSaveSettings = false;
             try
@@ -1184,7 +1177,7 @@ public partial class MainWindow
             }
         }
 
-        if (_pendingSavePresets)
+        if (_pendingSavePresets && !_presetsReadBlocked)
         {
             _pendingSavePresets = false;
             try

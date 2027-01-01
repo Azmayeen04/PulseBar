@@ -187,21 +187,6 @@
         </Grid>
       </Button>
 
-      <Button x:Name="MenuHostModeBtn" Style="{StaticResource MenuItemBtn}" Click="OnHostModeClick">
-        <Grid>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="20" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-          <TextBlock x:Name="MenuHostModeIcon" Grid.Column="0" Text="&#xE8A7;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" />
-          <TextBlock x:Name="MenuHostModeLabel" Grid.Column="1" Text="Taskbar Host" FontSize="12" VerticalAlignment="Center" Margin="6,0,6,0" />
-          <Border x:Name="MenuHostModeBadge" Grid.Column="2" CornerRadius="4" Padding="6,2" Background="{DynamicResource MenuBadgeBg}" VerticalAlignment="Center">
-            <TextBlock x:Name="MenuHostModeBadgeText" Text="Attached" FontSize="10" FontWeight="SemiBold" />
-          </Border>
-        </Grid>
-      </Button>
-
       <Button x:Name="MenuAutoStartBtn" Style="{StaticResource MenuItemBtn}" Click="OnAutoStartClick">
         <Grid>
           <Grid.ColumnDefinitions>

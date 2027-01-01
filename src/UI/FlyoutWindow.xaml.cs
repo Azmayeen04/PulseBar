@@ -241,14 +241,7 @@ public partial class FlyoutWindow : Window
                 default: return "translucent";
             }
         }
-        return normalized switch
-        {
-            "acrylic" => "album-tint",
-            "solid" => "obsidian",
-            "auto" => "translucent",
-            "album-tint" or "clear-frost" or "obsidian" or "translucent" => normalized,
-            _ => "translucent",
-        };
+        return SettingsSanitizer.NormalizeFlyoutTheme(normalized, allowMatchPill: false);
     }
 
     private static Color MixColor(Color a, Color b, double amount)

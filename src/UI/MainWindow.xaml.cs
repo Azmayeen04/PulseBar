@@ -38,6 +38,8 @@ public partial class MainWindow : Window
     private static readonly JsonSerializerOptions _writeJsonOptions = new() { WriteIndented = true };
     private bool _pendingSaveSettings;
     private bool _pendingSavePresets;
+    private bool _settingsReadBlocked;
+    private bool _presetsReadBlocked;
     private bool _preparedForShutdown;
 
     private FlyoutWindow? _flyoutWindow;
@@ -70,6 +72,8 @@ public partial class MainWindow : Window
     private readonly long _startedTicks = Environment.TickCount64;
     private DispatcherTimer? _singleClickTimer;
     private bool _suppressSingleClickUp;
+    private DispatcherTimer? _traySingleClickTimer;
+    private bool _suppressTraySingleClickUp;
     private ImageSource? _cachedArtSource;
     private ulong _renderedThumbHash;
     private readonly Dictionary<ulong, ImageSource> _artBitmapCache = new();
@@ -125,18 +129,11 @@ public partial class MainWindow : Window
     private IntPtr _powerNotifyHandle;
     private bool _displayOff;
     private bool _fullscreenHidden;
-    private bool _isEmbeddedInTaskbar;
-    private bool _wasEmbeddedForRecovery;
-    private IntPtr _embeddedParentHwnd;
-    private bool _embedFailedForCurrentTray;
-    private int _embedEjectCount;
     private bool _isPillHovered;
     private bool _autoCompactForSpace;
     private double _lastFullPillWidth;
     private long _lastUiaRefreshTicks;
     private bool _uiaRefreshQueued;
-    private Brush _attachedHoverBgBrush = Brushes.Transparent;
-    private string _hostStatusReason = "Overlay (Recommended)";
     private long _lastProgressRefreshTicks;
     private double _progressBasePosSec;
     private double _progressDurSec;
@@ -151,8 +148,6 @@ public partial class MainWindow : Window
     private long _lastZOrderSafetyTicks;
     private int _lastGuardIntervalMs = 75;
     private bool _isExplicitShutdown;
-    private int _savedWinStyle;
-    private int _savedWinExStyle;
     private bool _isBatteryEco;
     private bool _wasHoldingFlyout;
     private bool _isTaskbarSliding;
@@ -174,6 +169,10 @@ public partial class MainWindow : Window
     private long _shellSettleUntilTicks;
     private long _lastTopmostGuardTicks;
     private long _lastEnsureTopmostTicks;
+    private bool _lastDemoteOk;
+    private int _lastDemoteErr;
+    private int _lastOwnerErr;
+    private string _lastPlacedBelowClass = "none";
     private bool _lastAppMuted;
     private bool _lastAppVolAvailable = true;
     private long _zOrderWatchUntilTicks;
@@ -219,6 +218,11 @@ public partial class MainWindow : Window
 
     private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
     {
+        if (e.Reason == SessionSwitchReason.SessionLock)
+        {
+            _engine.SetExternalSleep(true);
+            return;
+        }
         if (e.Reason == SessionSwitchReason.SessionUnlock || e.Reason == SessionSwitchReason.RemoteConnect || e.Reason == SessionSwitchReason.ConsoleConnect)
         {
             Dispatcher.BeginInvoke(() =>
@@ -283,7 +287,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            IntPtr dpiTarget = (_isEmbeddedInTaskbar && _trayHwnd != IntPtr.Zero && IsWindow(_trayHwnd))
+            IntPtr dpiTarget = (_trayHwnd != IntPtr.Zero && IsWindow(_trayHwnd))
                 ? _trayHwnd
                 : _hwnd;
             if (dpiTarget != IntPtr.Zero)
@@ -314,15 +318,6 @@ public partial class MainWindow : Window
         {
             handled = true;
             return new IntPtr(MA_NOACTIVATE);
-        }
-        if (msg == WM_WINDOWPOSCHANGING && lParam != IntPtr.Zero && _isEmbeddedInTaskbar && !_userHidden && !_fullscreenHidden && !_isOffscreenHidden && _targetOpacity > 0.05)
-        {
-            var wp = Marshal.PtrToStructure<WINDOWPOS>(lParam);
-            if ((wp.flags & SWP_NOZORDER) == 0 && wp.hwndInsertAfter == HWND_BOTTOM)
-            {
-                wp.hwndInsertAfter = HWND_TOP;
-                Marshal.StructureToPtr(wp, lParam, false);
-            }
         }
         if (App.ShowExistingMessage != 0 && msg == App.ShowExistingMessage)
         {
@@ -415,9 +410,43 @@ public partial class MainWindow : Window
         if (msg == WM_TRAYICON)
         {
             int ev = unchecked((int)(lParam.ToInt64() & 0xFFFF));
-            if (ev == WM_LBUTTONUP)
+            if (ev == WM_LBUTTONDBLCLK)
             {
-                ToggleVisibility();
+                _traySingleClickTimer?.Stop();
+                if (_settings.TrayDoubleClickAction is not (null or "" or "off"))
+                {
+                    _suppressTraySingleClickUp = true;
+                    ExecuteTrayAction(_settings.TrayDoubleClickAction);
+                }
+                handled = true;
+            }
+            else if (ev == WM_LBUTTONUP)
+            {
+                if (_suppressTraySingleClickUp)
+                {
+                    _suppressTraySingleClickUp = false;
+                }
+                else
+                {
+                    string singleAction = string.IsNullOrWhiteSpace(_settings.TrayClickAction) ? "toggle-widget" : _settings.TrayClickAction;
+                    if (singleAction != "off")
+                    {
+                        if (_settings.TrayDoubleClickAction is null or "" or "off")
+                        {
+                            ExecuteTrayAction(singleAction);
+                        }
+                        else
+                        {
+                            int dblMs = Math.Clamp((int)GetDoubleClickTime(), 200, 600);
+                            _traySingleClickTimer ??= new DispatcherTimer();
+                            _traySingleClickTimer.Interval = TimeSpan.FromMilliseconds(dblMs);
+                            _traySingleClickTimer.Stop();
+                            _traySingleClickTimer.Tick -= OnTraySingleClickTimerTick;
+                            _traySingleClickTimer.Tick += OnTraySingleClickTimerTick;
+                            _traySingleClickTimer.Start();
+                        }
+                    }
+                }
                 handled = true;
             }
             else if (ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU)
@@ -435,23 +464,14 @@ public partial class MainWindow : Window
         {
             _trayAdded = false;
             _lastSentTooltip = "";
-            if (!App.ForceOverlayFallback)
-            {
-                _embedFailedForCurrentTray = false;
-                _embedEjectCount = 0;
-            }
             _zOrderDirty = true;
             _uiaMetrics = null;
             _lastValidLeft = null;
             _autoCompactForSpace = false;
             AddOrUpdateTrayIcon();
             InstallTaskbarHook();
-            if (ShouldUseEmbeddedHost())
-                TryAttachToTaskbar();
-            else
-                DetachFromTaskbar();
-            StartVSyncBurst(800);
             SyncWithTaskbar(forceShow: true);
+            PrimeOverlayZOrderAfterReveal();
         }
         return IntPtr.Zero;
     }
@@ -494,21 +514,13 @@ public partial class MainWindow : Window
     {
         try
         {
-            var loadedSettings = LoadJsonWithRecovery<WidgetSettings>(
-                _settingsPath, "PulseBar.settings.json", "settings.json");
-            _settings = loadedSettings ?? new WidgetSettings();
-            _settings = _settings with
-            {
-                Performance = _settings.Performance ?? new PerformanceConfig(),
-                TrayMenu = _settings.TrayMenu ?? new TrayMenuConfig(),
-                Hotkeys = _settings.Hotkeys ?? new HotkeyConfig(),
-                AppRules = _settings.AppRules ?? new List<SmtcAppRule>(),
-            };
+            var loadedPresets = LoadJsonWithRecovery<List<VisualizerPreset>>(
+                _presetsPath, "PulseBar.presets.json", "presets.json", out _presetsReadBlocked);
+            _presets = SettingsSanitizer.SanitizePresets(loadedPresets);
 
-            _presets = LoadJsonWithRecovery<List<VisualizerPreset>>(
-                _presetsPath, "PulseBar.presets.json", "presets.json") ?? new List<VisualizerPreset>();
-            if (_presets.Count == 0)
-                _presets.Add(new VisualizerPreset());
+            var loadedSettings = LoadJsonWithRecovery<WidgetSettings>(
+                _settingsPath, "PulseBar.settings.json", "settings.json", out _settingsReadBlocked);
+            _settings = SettingsSanitizer.SanitizeSettings(loadedSettings, _presets);
 
             RefreshAutoStartIfRelocated();
             Icon = LoadWindowIcon();
@@ -525,15 +537,16 @@ public partial class MainWindow : Window
             ApplyPowerEcoState();
             InitializeTrayIcon();
 
+            // Slot PulseBar right above Shell_TrayWnd (below Start / Win+A) before cold-start UIAutomation runs
+            EnsureTopmostAboveTaskbar(force: true);
+
             await RefreshTaskbarMetricsAsync();
 
-            if (ShouldUseEmbeddedHost())
-                TryAttachToTaskbar();
-
             SyncWithTaskbar(forceShow: true);
+            PrimeOverlayZOrderAfterReveal();
 
             var (readyX, readyY) = GetWidgetScreenOriginDip();
-            AppLog.Write($"Window ready: Left={readyX:F0}, Top={readyY:F0}, Width={ActualWidth:F0}, Host={(_isEmbeddedInTaskbar ? "embedded" : "overlay")}, DockSlot={_settings.DockSlot}, Aesthetic={_settings.Aesthetic}");
+            AppLog.Write($"Window ready: Left={readyX:F0}, Top={readyY:F0}, Width={ActualWidth:F0}, Host=overlay, DockSlot={_settings.DockSlot}, Aesthetic={_settings.Aesthetic}");
 
             if (_configWasQuarantined)
             {
@@ -571,24 +584,47 @@ public partial class MainWindow : Window
         ReadCommentHandling = JsonCommentHandling.Skip,
     };
 
-    private static T? LoadJsonWithRecovery<T>(string primaryPath, string embeddedResourceName, string label) where T : class
+    private static T? LoadJsonWithRecovery<T>(string primaryPath, string embeddedResourceName, string label, out bool readBlocked) where T : class
     {
+        readBlocked = false;
         if (File.Exists(primaryPath))
         {
-            try
+            for (int attempt = 0; attempt < 3; attempt++)
             {
-                string raw = File.ReadAllText(primaryPath);
-                if (!string.IsNullOrWhiteSpace(raw))
+                try
                 {
-                    T? parsed = JsonSerializer.Deserialize<T>(raw, LenientJsonOptions);
-                    if (parsed is not null)
-                        return parsed;
+                    string raw = File.ReadAllText(primaryPath);
+                    if (!string.IsNullOrWhiteSpace(raw))
+                    {
+                        T? parsed = JsonSerializer.Deserialize<T>(raw, LenientJsonOptions);
+                        if (parsed is not null)
+                            return parsed;
+                    }
+                    QuarantineCorruptFile(primaryPath, $"{label} was empty or null");
+                    break;
                 }
-                QuarantineCorruptFile(primaryPath, $"{label} was empty or null");
-            }
-            catch (Exception ex)
-            {
-                QuarantineCorruptFile(primaryPath, $"{label} parse failed: {ex.Message}");
+                catch (JsonException ex)
+                {
+                    QuarantineCorruptFile(primaryPath, $"{label} parse failed: {ex.Message}");
+                    break;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    if (attempt < 2)
+                    {
+                        Thread.Sleep(40);
+                        continue;
+                    }
+                    readBlocked = true;
+                    AppLog.WriteError($"LoadJsonWithRecovery({label}) temporary read failure; keeping file untouched", ex);
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    readBlocked = true;
+                    AppLog.WriteError($"LoadJsonWithRecovery({label}) read failed; keeping file untouched", ex);
+                    break;
+                }
             }
         }
 
@@ -630,6 +666,7 @@ public partial class MainWindow : Window
         try { _saveTimer.Stop(); } catch { }
         try { _zOrderTimer.Stop(); } catch { }
         try { _singleClickTimer?.Stop(); } catch { }
+        try { _traySingleClickTimer?.Stop(); } catch { }
         FlushPendingSaves(synchronous: true);
         try { RemoveTrayIcon(); } catch { }
     }
@@ -640,7 +677,6 @@ public partial class MainWindow : Window
         _preparedForShutdown = true;
         _isExplicitShutdown = true;
         StopTimersAndTray();
-        DetachFromTaskbar(clearRecovery: true);
     }
 
     private async void OnPrevClick(object sender, RoutedEventArgs e)
@@ -659,8 +695,7 @@ public partial class MainWindow : Window
     private void OnClosed(object? sender, EventArgs e)
     {
         bool ownerTrayGone = _ownerTrayHwnd != IntPtr.Zero && !IsWindow(_ownerTrayHwnd);
-        bool embeddedTrayGone = (_isEmbeddedInTaskbar || _wasEmbeddedForRecovery) && (_trayHwnd == IntPtr.Zero || !IsWindow(_trayHwnd));
-        bool diedWithTaskbar = !_isExplicitShutdown && (ownerTrayGone || embeddedTrayGone);
+        bool diedWithTaskbar = !_isExplicitShutdown && ownerTrayGone;
         _isExplicitShutdown = true;
         if (diedWithTaskbar)
             StopTimersAndTray();

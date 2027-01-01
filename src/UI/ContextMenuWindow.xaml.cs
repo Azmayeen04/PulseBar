@@ -42,7 +42,6 @@ public partial class ContextMenuWindow : Window
     private readonly Action _onOpenSettings;
     private readonly Action _onToggleFilter;
     private readonly Action _onCycleDock;
-    private readonly Action _onToggleHostMode;
     private readonly Action _onToggleAutoStart;
     private readonly Action _onResetPosition;
     private readonly Action _onQuit;
@@ -71,7 +70,6 @@ public partial class ContextMenuWindow : Window
         Action onOpenSettings,
         Action onToggleFilter,
         Action onCycleDock,
-        Action onToggleHostMode,
         Action onToggleAutoStart,
         Action onResetPosition,
         Action onQuit,
@@ -88,7 +86,6 @@ public partial class ContextMenuWindow : Window
         _onOpenSettings = onOpenSettings;
         _onToggleFilter = onToggleFilter;
         _onCycleDock = onCycleDock;
-        _onToggleHostMode = onToggleHostMode;
         _onToggleAutoStart = onToggleAutoStart;
         _onResetPosition = onResetPosition;
         _onQuit = onQuit;
@@ -155,13 +152,11 @@ public partial class ContextMenuWindow : Window
         MenuCopyTrackBtn.Foreground = primaryBrush;
         MenuFilterBtn.Foreground = primaryBrush;
         MenuDockBtn.Foreground = primaryBrush;
-        MenuHostModeBtn.Foreground = primaryBrush;
         MenuAutoStartBtn.Foreground = primaryBrush;
         MenuResetPosBtn.Foreground = primaryBrush;
         MenuPresetBadgeText.Foreground = mutedBrush;
         MenuFilterBadgeText.Foreground = mutedBrush;
         MenuDockBadgeText.Foreground = mutedBrush;
-        MenuHostModeBadgeText.Foreground = mutedBrush;
         MenuQuitBtn.Foreground = FrozenBrush(isLight ? Color.FromRgb(220, 38, 38) : Color.FromRgb(252, 165, 165));
         MenuSep1.Background = sepBrush;
         MenuSep2.Background = sepBrush;
@@ -171,7 +166,7 @@ public partial class ContextMenuWindow : Window
         Resources["MenuQuitHoverBg"] = FrozenBrush(isLight ? Color.FromArgb(34, 239, 68, 68) : Color.FromArgb(42, 239, 68, 68));
     }
 
-    public void UpdateState(WidgetSettings settings, bool userHidden, bool isAutoStart, bool isEmbedded, MediaTrackInfo? track, string activePresetName = "", bool isMuted = false, bool canMute = true)
+    public void UpdateState(WidgetSettings settings, bool userHidden, bool isAutoStart, MediaTrackInfo? track, string activePresetName = "", bool isMuted = false, bool canMute = true)
     {
         MenuHeaderStatus.Text = track is null
             ? "Idle"
@@ -194,10 +189,9 @@ public partial class ContextMenuWindow : Window
         MenuCopyTrackBtn.Visibility = tm.ShowCopyTrack ? Visibility.Visible : Visibility.Collapsed;
         MenuFilterBtn.Visibility = tm.ShowFilter ? Visibility.Visible : Visibility.Collapsed;
         MenuDockBtn.Visibility = tm.ShowDock ? Visibility.Visible : Visibility.Collapsed;
-        MenuHostModeBtn.Visibility = tm.ShowHostMode ? Visibility.Visible : Visibility.Collapsed;
         MenuAutoStartBtn.Visibility = tm.ShowAutoStart ? Visibility.Visible : Visibility.Collapsed;
         MenuResetPosBtn.Visibility = tm.ShowResetPosition ? Visibility.Visible : Visibility.Collapsed;
-        bool anyMiddle = tm.ShowPreset || tm.ShowCopyTrack || tm.ShowFilter || tm.ShowDock || tm.ShowHostMode || tm.ShowAutoStart || tm.ShowResetPosition;
+        bool anyMiddle = tm.ShowPreset || tm.ShowCopyTrack || tm.ShowFilter || tm.ShowDock || tm.ShowAutoStart || tm.ShowResetPosition;
         MenuSep1.Visibility = anyMiddle ? Visibility.Visible : Visibility.Collapsed;
 
         MenuFilterBadgeText.Text = settings.FilterMode == "music-only" ? "Music Only" : "All Media";
@@ -210,7 +204,6 @@ public partial class ContextMenuWindow : Window
             "above-taskbar" => "Above",
             _ => "Auto"
         };
-        MenuHostModeBadgeText.Text = isEmbedded ? "Attached" : "Overlay";
         MenuAutoStartBadgeText.Text = isAutoStart ? "On" : "Off";
         MenuAutoStartBadgeText.Foreground = isAutoStart
             ? FrozenBrush(Color.FromRgb(52, 211, 153))
@@ -435,7 +428,6 @@ public partial class ContextMenuWindow : Window
     private void OnSettingsClick(object sender, RoutedEventArgs e) { HideMenu(); _onOpenSettings(); }
     private void OnFilterClick(object sender, RoutedEventArgs e) { HideMenu(); _onToggleFilter(); }
     private void OnDockClick(object sender, RoutedEventArgs e) { HideMenu(); _onCycleDock(); }
-    private void OnHostModeClick(object sender, RoutedEventArgs e) { HideMenu(); _onToggleHostMode(); }
     private void OnAutoStartClick(object sender, RoutedEventArgs e) { HideMenu(); _onToggleAutoStart(); }
     private void OnResetPosClick(object sender, RoutedEventArgs e) { HideMenu(); _onResetPosition(); }
     private void OnQuitClick(object sender, RoutedEventArgs e) { HideMenu(); _onQuit(); }

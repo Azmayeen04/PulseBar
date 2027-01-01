@@ -377,65 +377,64 @@ public sealed class MediaAudioEngine : IDisposable
                 if (sessions.Count != _watchedSessions.Count)
                 {
                     triggerRefresh = true;
-                    return;
                 }
             }
 
-            bool activeIsPlaying = false;
-            bool activeIsSpotify = false;
-            int activeRank = int.MaxValue;
-            bool anyAllowedPlaying = false;
-            bool playingSpotifyFound = false;
-            int bestPlayingRank = int.MaxValue;
-            string? activeId = _activeSession?.SourceAppUserModelId;
-
-            foreach (var s in sessions)
+            if (!triggerRefresh)
             {
-                var pb = s.GetPlaybackInfo();
-                if (pb is null || pb.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Closed)
-                    continue;
+                bool activeIsPlaying = false;
+                int activeTierScore = int.MinValue;
+                bool anyAllowedPlaying = false;
+                int bestPlayingTierScore = int.MinValue;
+                int firstMusicRuleRank = GetFirstMusicRuleRank();
+                string? activeId = _activeSession?.SourceAppUserModelId;
 
-                string appId = s.SourceAppUserModelId ?? "";
-                string defaultFriendly = FormatFriendlyAppName(appId);
-                var rule = FindRule(appId, defaultFriendly);
-                if (string.Equals(rule?.Behavior, "block", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                string friendlyName = FormatFriendlyAppName(appId, rule);
-                bool isMusic = EvaluateIsMusic(appId, friendlyName, rule, pb);
-
-                if (string.Equals(_settings.FilterMode, "music-only", StringComparison.OrdinalIgnoreCase) && !isMusic)
-                    continue;
-
-                bool playing = pb.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-                bool isSpotify = IsSpotifyApp(appId, friendlyName);
-                int rank = GetAppPriorityRank(appId, friendlyName);
-
-                if (activeId is not null && string.Equals(appId, activeId, StringComparison.OrdinalIgnoreCase))
+                foreach (var s in sessions)
                 {
-                    activeIsPlaying |= playing;
-                    activeIsSpotify |= isSpotify;
-                    if (rank < activeRank) activeRank = rank;
+                    var pb = s.GetPlaybackInfo();
+                    if (pb is null || pb.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Closed)
+                        continue;
+
+                    string appId = s.SourceAppUserModelId ?? "";
+                    string defaultFriendly = FormatFriendlyAppName(appId);
+                    var rule = FindRule(appId, defaultFriendly);
+                    if (string.Equals(rule?.Behavior, "block", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string friendlyName = FormatFriendlyAppName(appId, rule);
+                    bool isMusic = EvaluateIsMusic(appId, friendlyName, rule, pb);
+
+                    if (string.Equals(_settings.FilterMode, "music-only", StringComparison.OrdinalIgnoreCase) && !isMusic)
+                        continue;
+
+                    bool playing = pb.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                    bool isSpotify = IsSpotifyApp(appId, friendlyName);
+                    int rank = GetAppPriorityRank(appId, friendlyName);
+                    int tierScore = ComputePriorityScore(isPinned: false, isPlaying: true, isMusic, isSpotify, rank, firstMusicRuleRank);
+
+                    if (activeId is not null && string.Equals(appId, activeId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        activeIsPlaying |= playing;
+                        if (playing && tierScore > activeTierScore) activeTierScore = tierScore;
+                    }
+                    if (playing)
+                    {
+                        anyAllowedPlaying = true;
+                        if (tierScore > bestPlayingTierScore) bestPlayingTierScore = tierScore;
+                    }
                 }
-                if (playing)
-                {
-                    anyAllowedPlaying = true;
-                    if (isSpotify) playingSpotifyFound = true;
-                    if (rank < bestPlayingRank) bestPlayingRank = rank;
-                }
+
+                bool pinnedStillActive = _pinnedAppId is not null && sessions.Any(s =>
+                    string.Equals(s.SourceAppUserModelId, _pinnedAppId, StringComparison.OrdinalIgnoreCase));
+                bool pinnedYielded = pinnedStillActive && _pinnedWasPlaying && !activeIsPlaying && anyAllowedPlaying;
+                bool higherPriorityPlaying = !pinnedStillActive && anyAllowedPlaying && bestPlayingTierScore > activeTierScore;
+
+                triggerRefresh =
+                    (activeId is not null && activeIsPlaying != _isAnyPlaying) ||
+                    (!pinnedStillActive && !activeIsPlaying && anyAllowedPlaying) ||
+                    pinnedYielded ||
+                    higherPriorityPlaying;
             }
-
-            bool pinnedStillActive = _pinnedAppId is not null && sessions.Any(s =>
-                string.Equals(s.SourceAppUserModelId, _pinnedAppId, StringComparison.OrdinalIgnoreCase));
-            bool pinnedYielded = pinnedStillActive && _pinnedWasPlaying && !activeIsPlaying && anyAllowedPlaying;
-            bool higherPriorityPlaying = !pinnedStillActive && anyAllowedPlaying &&
-                (bestPlayingRank < activeRank || (bestPlayingRank == int.MaxValue && activeRank == int.MaxValue && playingSpotifyFound && !activeIsSpotify));
-
-            triggerRefresh =
-                (activeId is not null && activeIsPlaying != _isAnyPlaying) ||
-                (!pinnedStillActive && !activeIsPlaying && anyAllowedPlaying) ||
-                pinnedYielded ||
-                higherPriorityPlaying;
         }
         catch (Exception ex) { AppLog.Write($"CheckPlaybackPriorityDrift skipped: {ex.Message}"); }
         finally
@@ -1434,6 +1433,7 @@ public sealed class MediaAudioEngine : IDisposable
             string bestResolvedArtist = "Media";
             string bestResolvedAlbum = "Media";
 
+            int firstMusicRuleRank = GetFirstMusicRuleRank();
             for (int i = 0; i < candidates.Count; i++)
             {
                 var props = propResults[i];
@@ -1489,14 +1489,7 @@ public sealed class MediaAudioEngine : IDisposable
                 int priorityRank = GetAppPriorityRank(c.AppId, c.FriendlyName);
                 bool isPinned = _pinnedAppId is not null && string.Equals(c.AppId, _pinnedAppId, StringComparison.OrdinalIgnoreCase);
 
-                int score = 0;
-                if (isPinned) score += 50000;
-                if (isPlaying) score += 10000;
-                if (priorityRank < int.MaxValue)
-                    score += Math.Max(700, 8000 - priorityRank * 30);
-                else if (isSpotify)
-                    score += 400;
-                if (priorityRank == int.MaxValue && c.IsMusic) score += 200;
+                int score = ComputePriorityScore(isPinned, isPlaying, c.IsMusic, isSpotify, priorityRank, firstMusicRuleRank);
                 if (priorityRank == int.MaxValue && currentWinAppId is not null && string.Equals(c.AppId, currentWinAppId, StringComparison.OrdinalIgnoreCase)) score += 50;
                 if (!string.IsNullOrWhiteSpace(resolvedTitle) && !string.Equals(resolvedTitle, c.FriendlyName, StringComparison.OrdinalIgnoreCase)) score += 20;
 
@@ -1832,6 +1825,118 @@ public sealed class MediaAudioEngine : IDisposable
         return idx >= 0 ? idx : int.MaxValue;
     }
 
+    private sealed record KnownPlayer(string DisplayName, string Category, string[] SubstringTokens, string[] WholeTokens);
+
+    private static readonly string[] FirefoxAumids =
+    [
+        "firefox",
+        "308046b0af4a39cb",
+        "e7cf176e110c211b",
+        "6f193ccc56814779",
+        "ca9422711ae1a81c",
+    ];
+
+    private static readonly KnownPlayer[] KnownPlayers =
+    [
+        new("Spotify", "music", ["spotify"], []),
+        new("Apple Music", "music", ["applemusic", "apple music"], []),
+        new("iTunes", "music", ["itunes"], []),
+        new("Tidal", "music", ["tidal"], []),
+        new("YouTube Music", "music", ["youtubemusic", "youtube music", "ytmusic", "pear-desktop"], []),
+        new("Deezer", "music", ["deezer"], []),
+        new("SoundCloud", "music", ["soundcloud"], []),
+        new("Qobuz", "music", ["qobuz"], []),
+        new("Amazon Music", "music", ["amazonmusic", "amazon music"], []),
+        new("Cider", "music", ["cider"], []),
+        new("Plexamp", "music", ["plexamp"], []),
+        new("Dopamine", "music", ["dopamine"], []),
+        new("MediaMonkey", "music", ["mediamonkey"], []),
+        new("Pocket Casts", "podcast", ["pocketcasts", "pocket casts"], []),
+        new("Brave", "browser", ["brave", "brave browser"], []),
+        new("Edge", "browser", ["msedge", "microsoft edge"], ["edge"]),
+        new("Chrome", "browser", ["chrome", "google chrome"], []),
+        new("Firefox", "browser", FirefoxAumids, []),
+        new("Opera", "browser", ["opera"], []),
+        new("Vivaldi", "browser", ["vivaldi"], []),
+        new("Zen", "browser", ["zen-browser"], ["zen"]),
+        new("Floorp", "browser", ["floorp"], []),
+        new("Waterfox", "browser", ["waterfox"], []),
+        new("LibreWolf", "browser", ["librewolf"], []),
+        new("Arc", "browser", ["thebrowser"], ["arc"]),
+        new("Media Player", "music", ["zunemusic"], []),
+        new("VLC", "video", ["vlc", "vlc media player"], []),
+        new("PotPlayer", "video", ["potplayer"], []),
+        new("mpv", "video", [], ["mpv"]),
+        new("MPC-HC", "video", ["mpc-hc"], []),
+        new("MPC-BE", "video", ["mpc-be"], []),
+        new("foobar2000", "music", ["foobar2000"], []),
+        new("MusicBee", "music", ["musicbee"], []),
+        new("AIMP", "music", ["aimp"], []),
+        new("Winamp", "music", ["winamp"], []),
+        new("Discord", "other", ["discord"], []),
+    ];
+
+    private static KnownPlayer? MatchKnownPlayer(string textLower, string? categoryFilter = null)
+    {
+        for (int i = 0; i < KnownPlayers.Length; i++)
+        {
+            var p = KnownPlayers[i];
+            if (categoryFilter is not null && p.Category != categoryFilter)
+                continue;
+            for (int t = 0; t < p.SubstringTokens.Length; t++)
+            {
+                if (textLower.Contains(p.SubstringTokens[t], StringComparison.Ordinal))
+                    return p;
+            }
+            for (int t = 0; t < p.WholeTokens.Length; t++)
+            {
+                if (ContainsWholeToken(textLower, p.WholeTokens[t]))
+                    return p;
+            }
+        }
+        return null;
+    }
+
+    private int GetFirstMusicRuleRank()
+    {
+        var rules = _settings.AppRules;
+        if (rules is null) return int.MaxValue;
+        for (int i = 0; i < rules.Count; i++)
+        {
+            var r = rules[i];
+            if (r is not null && string.Equals(r.DefaultMediaType, "music", StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+        return int.MaxValue;
+    }
+
+    internal static int ComputePriorityScore(
+        bool isPinned,
+        bool isPlaying,
+        bool isMusic,
+        bool isSpotify,
+        int priorityRank,
+        int firstMusicRuleRank)
+    {
+        int score = 0;
+        if (isPinned) score += 50000;
+        if (isPlaying) score += 10000;
+        if (priorityRank < int.MaxValue)
+        {
+            // Default: unlisted music players outrank default browser/video rules.
+            // If a user manually drags a video/browser rule above the first music rule, honor that choice.
+            bool promotedAboveMusic = !isMusic && firstMusicRuleRank < int.MaxValue && priorityRank < firstMusicRuleRank;
+            score += (isMusic || promotedAboveMusic)
+                ? Math.Max(4600, 8000 - priorityRank * 30)
+                : Math.Max(700, 4000 - priorityRank * 30);
+        }
+        else if (isSpotify)
+            score += 4800;
+        else if (isMusic)
+            score += 4500;
+        return score;
+    }
+
     private int FindRuleIndex(string appId, string friendlyName)
     {
         var rules = _settings.AppRules;
@@ -1840,7 +1945,7 @@ public sealed class MediaAudioEngine : IDisposable
         for (int i = 0; i < rules.Count; i++)
         {
             var r = rules[i];
-            if (string.IsNullOrWhiteSpace(r.AppId) && string.IsNullOrWhiteSpace(r.AppName))
+            if (r is null || (string.IsNullOrWhiteSpace(r.AppId) && string.IsNullOrWhiteSpace(r.AppName)))
                 continue;
             string ruleIdNoExe = r.AppId.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? r.AppId[..^4] : r.AppId;
             if ((!string.IsNullOrEmpty(r.AppId) && appId.Contains(r.AppId, StringComparison.OrdinalIgnoreCase))
@@ -1856,34 +1961,20 @@ public sealed class MediaAudioEngine : IDisposable
     {
         if (string.IsNullOrWhiteSpace(appId)) return false;
         string lower = appId.ToLowerInvariant();
-        return lower.Contains("firefox")
-            || lower.Contains("308046b0af4a39cb")
-            || lower.Contains("e7cf176e110c211b")
-            || lower.Contains("6f193ccc56814779")
-            || lower.Contains("ca9422711ae1a81c");
+        for (int i = 0; i < FirefoxAumids.Length; i++)
+        {
+            if (lower.Contains(FirefoxAumids[i], StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     private static bool IsSpotifyApp(string appId, string friendlyName) =>
         appId.Contains("spotify", StringComparison.OrdinalIgnoreCase) ||
         friendlyName.Contains("spotify", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsKnownBrowserApp(string appId, string friendlyName)
-    {
-        string lower = (appId + " " + friendlyName).ToLowerInvariant();
-        return lower.Contains("chrome")
-            || lower.Contains("msedge")
-            || ContainsWholeToken(lower, "edge")
-            || lower.Contains("brave")
-            || IsKnownFirefoxAumid(appId)
-            || lower.Contains("firefox")
-            || lower.Contains("opera")
-            || lower.Contains("vivaldi")
-            || ContainsWholeToken(lower, "zen")
-            || lower.Contains("floorp")
-            || lower.Contains("waterfox")
-            || lower.Contains("librewolf")
-            || ContainsWholeToken(lower, "arc");
-    }
+    private static bool IsKnownBrowserApp(string appId, string friendlyName) =>
+        MatchKnownPlayer((appId + " " + friendlyName).ToLowerInvariant(), "browser") is not null;
 
     private static bool EvaluateIsMusic(
         string appId,
@@ -1907,46 +1998,14 @@ public sealed class MediaAudioEngine : IDisposable
     {
         if (string.Equals(rule?.DefaultMediaType, "music", StringComparison.OrdinalIgnoreCase)) return true;
         if (string.Equals(rule?.DefaultMediaType, "video", StringComparison.OrdinalIgnoreCase)) return false;
-
-        string lower = (appId + " " + friendlyName).ToLowerInvariant();
-        return lower.Contains("spotify")
-            || lower.Contains("applemusic")
-            || lower.Contains("apple music")
-            || lower.Contains("itunes")
-            || lower.Contains("tidal")
-            || lower.Contains("deezer")
-            || lower.Contains("soundcloud")
-            || lower.Contains("qobuz")
-            || lower.Contains("zunemusic")
-            || lower.Contains("foobar2000")
-            || lower.Contains("musicbee")
-            || lower.Contains("aimp")
-            || lower.Contains("winamp")
-            || lower.Contains("cider")
-            || lower.Contains("plexamp")
-            || lower.Contains("dopamine")
-            || lower.Contains("mediamonkey")
-            || lower.Contains("amazon music")
-            || lower.Contains("youtubemusic")
-            || lower.Contains("youtube music")
-            || lower.Contains("ytmusic");
+        return MatchKnownPlayer((appId + " " + friendlyName).ToLowerInvariant(), "music") is not null;
     }
 
     private static string NormalizeFriendlyName(string name)
     {
-        string n = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
-        n = n.Trim();
-        if (n.Contains("microsoft edge", StringComparison.OrdinalIgnoreCase)) return "Edge";
-        if (n.Contains("google chrome", StringComparison.OrdinalIgnoreCase)) return "Chrome";
-        if (n.Contains("brave browser", StringComparison.OrdinalIgnoreCase)) return "Brave";
-        if (n.Contains("mozilla firefox", StringComparison.OrdinalIgnoreCase)) return "Firefox";
-        if (n.Contains("vlc media player", StringComparison.OrdinalIgnoreCase)) return "VLC";
-        if (n.Contains("youtube music", StringComparison.OrdinalIgnoreCase)) return "YouTube Music";
-        if (n.Contains("amazon music", StringComparison.OrdinalIgnoreCase)) return "Amazon Music";
-        if (n.Contains("potplayer", StringComparison.OrdinalIgnoreCase)) return "PotPlayer";
-        if (n.Contains("mpc-hc", StringComparison.OrdinalIgnoreCase)) return "MPC-HC";
-        if (n.Contains("mpc-be", StringComparison.OrdinalIgnoreCase)) return "MPC-BE";
-        return n;
+        string n = (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name).Trim();
+        var match = MatchKnownPlayer(n.ToLowerInvariant());
+        return match is not null ? match.DisplayName : n;
     }
 
     public static string FormatFriendlyAppName(string appId, SmtcAppRule? rule = null)
@@ -1955,43 +2014,8 @@ public sealed class MediaAudioEngine : IDisposable
             return NormalizeFriendlyName(rule.AppName);
 
         if (string.IsNullOrWhiteSpace(appId)) return "Media";
-        string lower = appId.ToLowerInvariant();
-        if (lower.Contains("spotify")) return "Spotify";
-        if (lower.Contains("applemusic") || lower.Contains("apple music")) return "Apple Music";
-        if (lower.Contains("itunes")) return "iTunes";
-        if (lower.Contains("tidal")) return "Tidal";
-        if (lower.Contains("youtubemusic") || lower.Contains("youtube music") || lower.Contains("ytmusic") || lower.Contains("pear-desktop")) return "YouTube Music";
-        if (lower.Contains("deezer")) return "Deezer";
-        if (lower.Contains("soundcloud")) return "SoundCloud";
-        if (lower.Contains("qobuz")) return "Qobuz";
-        if (lower.Contains("amazonmusic") || lower.Contains("amazon music")) return "Amazon Music";
-        if (lower.Contains("cider")) return "Cider";
-        if (lower.Contains("plexamp")) return "Plexamp";
-        if (lower.Contains("dopamine")) return "Dopamine";
-        if (lower.Contains("mediamonkey")) return "MediaMonkey";
-        if (lower.Contains("pocketcasts") || lower.Contains("pocket casts")) return "Pocket Casts";
-        if (lower.Contains("brave")) return "Brave";
-        if (lower.Contains("msedge")) return "Edge";
-        if (lower.Contains("chrome")) return "Chrome";
-        if (IsKnownFirefoxAumid(appId)) return "Firefox";
-        if (lower.Contains("opera")) return "Opera";
-        if (lower.Contains("vivaldi")) return "Vivaldi";
-        if (lower.Contains("zen-browser") || ContainsWholeToken(lower, "zen")) return "Zen";
-        if (lower.Contains("floorp")) return "Floorp";
-        if (lower.Contains("waterfox")) return "Waterfox";
-        if (lower.Contains("librewolf")) return "LibreWolf";
-        if (lower.Contains("thebrowser") || ContainsWholeToken(lower, "arc")) return "Arc";
-        if (lower.Contains("zunemusic")) return "Media Player";
-        if (lower.Contains("vlc")) return "VLC";
-        if (lower.Contains("potplayer")) return "PotPlayer";
-        if (ContainsWholeToken(lower, "mpv")) return "mpv";
-        if (lower.Contains("mpc-hc")) return "MPC-HC";
-        if (lower.Contains("mpc-be")) return "MPC-BE";
-        if (lower.Contains("foobar2000")) return "foobar2000";
-        if (lower.Contains("musicbee")) return "MusicBee";
-        if (lower.Contains("aimp")) return "AIMP";
-        if (lower.Contains("winamp")) return "Winamp";
-        if (lower.Contains("discord")) return "Discord";
+        var match = MatchKnownPlayer(appId.ToLowerInvariant());
+        if (match is not null) return match.DisplayName;
 
         string raw = appId.Split('!')[0];
         if (raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
