@@ -577,7 +577,7 @@
         <Button Content="Export" FontSize="11" Margin="5,0,0,0" Click="OnExportSettingsClick" />
         <Button Content="Import" FontSize="11" Margin="5,0,0,0" Click="OnImportSettingsClick" />
         <Button x:Name="CopyDiagButton" Content="Diagnostics" FontSize="11" Margin="5,0,0,0" ToolTip="Copies troubleshooting info to the clipboard. Audio device names and recent error log lines may contain your Windows username — review before sharing publicly." Click="OnCopyDiagnosticsClick" />
-        <TextBlock Text="v2.0.2" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0" />
+        <TextBlock Text="v2.0.3" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0" />
       </StackPanel>
       <Button HorizontalAlignment="Right" Content="Reset Defaults" FontSize="11" Click="OnResetDefaultsClick" />
     </Grid>

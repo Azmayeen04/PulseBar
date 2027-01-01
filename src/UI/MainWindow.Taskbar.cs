@@ -1244,16 +1244,18 @@ public partial class MainWindow
         double w = ActualWidth > 20 ? ActualWidth : 220;
         double h = ActualHeight > 10 ? ActualHeight : Height;
 
+        // Treat the widget as floating on the desktop only when its center leaves the taskbar band,
+        // preventing slight edge overlaps (e.g. TopOff=-2.7) from demoting an on-taskbar pill behind Shell_TrayWnd.
         if (_settings.CustomTopOffset.HasValue)
         {
-            double expectedTop = restAnchorTop + _settings.CustomTopOffset.Value;
-            if (expectedTop < restAnchorTop - 2.0 || expectedTop + h > restBottom + 2.0)
+            double centerY = restAnchorTop + _settings.CustomTopOffset.Value + h * 0.5;
+            if (centerY < restAnchorTop || centerY > restBottom)
                 return true;
         }
         if (_settings.CustomLeft.HasValue)
         {
-            double expectedLeft = _settings.CustomLeft.Value;
-            if (expectedLeft < mon.Left - 2.0 || expectedLeft + w > mon.Right + 2.0)
+            double centerX = _settings.CustomLeft.Value + w * 0.5;
+            if (centerX < mon.Left || centerX > mon.Right)
                 return true;
         }
         return false;
@@ -1400,15 +1402,16 @@ public partial class MainWindow
     {
         if (_hwnd == IntPtr.Zero || (!force && _ownerTrayHwnd == desired)) return;
         _ownerTrayHwnd = desired;
+        Marshal.SetLastPInvokeError(0);
         if (IntPtr.Size == 8)
         {
-            SetWindowLongPtr64(_hwnd, GWL_HWNDPARENT, desired);
-            _lastOwnerErr = Marshal.GetLastWin32Error();
+            IntPtr prev = SetWindowLongPtr64(_hwnd, GWL_HWNDPARENT, desired);
+            _lastOwnerErr = prev == IntPtr.Zero ? Marshal.GetLastPInvokeError() : 0;
         }
         else
         {
-            SetWindowLong32(_hwnd, GWL_HWNDPARENT, desired.ToInt32());
-            _lastOwnerErr = Marshal.GetLastWin32Error();
+            int prev = SetWindowLong32(_hwnd, GWL_HWNDPARENT, desired.ToInt32());
+            _lastOwnerErr = prev == 0 ? Marshal.GetLastPInvokeError() : 0;
         }
     }
 

@@ -997,7 +997,7 @@ public partial class SettingsWindow : Window
                 FileName = $"pulsebar-backup-{DateTime.Now:yyyyMMdd}.json",
             };
             if (dlg.ShowDialog(this) != true) return;
-            var bundle = new BackupBundle("2.0.2", _settings, _presets);
+            var bundle = new BackupBundle("2.0.3", _settings, _presets);
             string json = JsonSerializer.Serialize(bundle, BackupWriteJsonOpts);
             File.WriteAllText(dlg.FileName, json);
             MessageBox.Show(this, "Settings and presets exported successfully.", "PulseBar Backup", MessageBoxButton.OK, MessageBoxImage.Information);
